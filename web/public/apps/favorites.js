@@ -38,10 +38,11 @@ export function findStopETA(data, stop) {
 }
 
 export function formatETA(stop) {
-  if (typeof stop?.eta === "number" && stop.eta >= 0) {
-    return stop.eta < 60 ? "即將到站" : `${Math.ceil(stop.eta / 60)} 分鐘`;
+  if (Number.isFinite(stop?.eta) && stop.eta >= 0) {
+    if (stop.eta === 0) return "進站中";
+    return stop.eta < 60 ? "即將進站" : `${Math.ceil(stop.eta / 60)}分`;
   }
-  return stop?.message || "—";
+  return stop?.message?.trim() || "—";
 }
 
 export function importYABusFavorites(document) {

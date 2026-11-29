@@ -31,7 +31,6 @@ p { margin: 4px 0; }
 .stack { display: grid; gap: 7px; }
 .row { display: flex; gap: 6px; }
 .row > * { flex: 1; min-width: 0; }
-.row > .star { flex: 0 0 44px; text-align: center; }
 button, input, select, textarea {
   min-height: 44px; padding: 8px 10px; border: 0; border-radius: 13px;
   background: var(--panel); color: var(--ink); font: inherit;
@@ -48,8 +47,16 @@ button.line, .line { display: flex; justify-content: space-between; align-items:
 .label { display: block; font-size: 16px; color: var(--muted); }
 .number { font-size: 22px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .primary .number { color: inherit; }
-.stop { min-height: 44px; padding: 8px 10px; background: var(--panel); border-radius: 13px; font-size: 18px; overflow-wrap: anywhere; }
-.stop strong { flex: none; font-size: 16px; color: var(--accent); }
+.stop-card { padding: 10px 12px; background: #242424; border-radius: 16px; overflow-wrap: anywhere; }
+.stop-heading { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(64%); gap: 6px; align-items: baseline; font-size: 26px; line-height: 1.1; }
+.stop-eta { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums; }
+.demo-eta { color: #ffd796; }
+.stop-direction, .stop-distance { display: block; margin-top: 3px; color: var(--muted); font-size: 17px; }
+.stop-name { display: block; margin-top: 3px; font-weight: 750; }
+.stop-actions { position: relative; padding: 0; }
+.stop-open { display: block; width: 100%; border-radius: inherit; padding: 10px 12px; background: transparent; }
+.stop-open .stop-name, .stop-open .stop-distance { padding-right: 36px; }
+.stop-actions .star { position: absolute; right: 0; bottom: 0; width: 44px; padding: 0; text-align: center; background: transparent; }
 .status { font-size: 17px; color: var(--muted); overflow-wrap: anywhere; }
 .controls { margin-bottom: 7px; }
 select { width: 100%; }
@@ -66,5 +73,4 @@ body[data-map] main { position: sticky; top: 0; }
 .map-bus { fill: #ffcf71; stroke: #101214; stroke-width: 1; }
 .map-origin { fill: #8ac5ff; stroke: #fff; stroke-width: 1; }
 body[data-map] .transit-map ~ .status { font-size: 14px; margin: 0; }
-.favorite-eta { display: block; color: var(--accent); font-size: 17px; margin-top: 4px; }
 textarea { width: 100%; min-height: 85px; }

@@ -8,14 +8,14 @@ Screenshots are 410 × 502. The redesigned launcher and transit screens use larg
 | --- | --- |
 | Fullscreen launcher with 公車 first and a separate 感測器診斷 entry | [Launcher](screenshots/01-home.png) |
 | Enter and submit route 307 using native text input | [Watch keyboard](screenshots/02-native-keyboard.png) · [Search result](screenshots/03-route-search.png) |
-| Load live arrival statuses for route 307 | [Route ETAs](screenshots/04-route-eta.png) |
+| Load live arrival statuses and show larger arrival times on route cards | [Route 307 ETAs](screenshots/04-route-eta.png) · [綠3 arrival cards](screenshots/14-route-eta-cards.png) |
 | Request nearby stops using simulator GPS | [Nearby stops](screenshots/06-nearby.png) |
 | Inspect the native bridge replies | [Motion](screenshots/07-bridge-motion.png) · [Battery](screenshots/08-bridge-battery.png) · [GPS](screenshots/09-bridge-gps.png) |
 | See live arrival times for the two seeded stops | [Taichung favorites](screenshots/10-taichung-favorites.png) |
 | Plot the 綠3 route, stops, and live buses without street tiles | [Route map](screenshots/11-route-map.png) · [Zoomed route map](screenshots/12-route-map-zoom.png) |
 | Plot simulator location, stops, and live buses near Taipei Main Station | [Nearby map](screenshots/13-nearby-map.png) |
 
-Both seeded favorites use **臺中高工(高工路)**: 綠3 toward **臺中市議會** (`TXG4030`, path `0`, stop `21815`) and 73 toward **統聯轉運站** (`TXG73`, path `1`, stop `21938`). The favorites screenshot shows live snapshots of 9 and 16 minutes, respectively. During a brief upstream HTTP 502, the cards reported that arrival times were unavailable rather than showing demo arrivals for these stops.
+Both seeded favorites use **臺中高工(高工路)**: 綠3 toward **臺中市議會** (`TXG4030`, path `0`, stop `21815`) and 73 toward **統聯轉運站** (`TXG73`, path `1`, stop `21938`). The favorites screenshot shows live snapshots of **11分** and **20分**. Favorites, route details, and nearby route cards show arrival times in large type to the right of the route number, with the direction and stop below. The live/demo badge remains in the header.
 
 The YABus OAuth server rejected the WatchBrowser redirect with `Invalid web redirect URI.`; the official web redirect reached the Discord authorization step without credentials. Account sync was not enabled. **我的收藏 → 備份匯入** instead imports route and boarding-stop favorites from a v2 JSON backup into local storage. Automated tests exercise this schema and the map endpoints.
 

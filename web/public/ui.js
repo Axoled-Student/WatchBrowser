@@ -37,8 +37,8 @@ export function section(name, back) {
 
 export function showSource(value) {
   source.hidden = !value;
-  source.textContent = value === "mock" ? "示範" : "即時";
-  source.classList.toggle("demo", value === "mock");
+  source.textContent = value === "mixed" ? "含示範" : value === "mock" ? "示範" : "即時";
+  source.classList.toggle("demo", value === "mock" || value === "mixed");
 }
 
 export function haptic(type) {

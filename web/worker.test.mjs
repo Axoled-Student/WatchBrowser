@@ -124,9 +124,18 @@ test("the Taichung favorites seed once and match arrival times by direction and 
     { pathid: 0, stops: [{ stopid: "21938", eta: 3 }] },
     { pathid: 1, stops: [{ stopid: 21938, eta: 1222 }] }
   ] };
-  assert.equal(formatETA(findStopETA(realtime, seventyThree.stop)), "21 分鐘");
+  assert.equal(formatETA(findStopETA(realtime, seventyThree.stop)), "21分");
   saveFavorites(storage, []);
   assert.deepEqual(readFavorites(storage), []);
+});
+
+test("ETA cards show compact minutes and keep arrival statuses readable", () => {
+  assert.equal(formatETA({ eta: 480 }), "8分");
+  assert.equal(formatETA({ eta: 0 }), "進站中");
+  assert.equal(formatETA({ eta: 59 }), "即將進站");
+  assert.equal(formatETA({ eta: null, message: "尚未發車" }), "尚未發車");
+  assert.equal(formatETA({ eta: null, message: "19:00" }), "19:00");
+  assert.equal(formatETA(undefined), "—");
 });
 
 test("imports YABus v2 groups locally without duplicating route and boarding favorites", () => {
