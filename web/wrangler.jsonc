@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "watchbrowser-transit",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-29",
+  "workers_dev": false,
+  "routes": [{ "pattern": "applewatch.598787.xyz", "custom_domain": true }],
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "observability": { "enabled": true, "head_sampling_rate": 0.1, "traces": { "enabled": true, "head_sampling_rate": 0.1 } },
+  "vars": { "DATA_MODE": "auto" }
+}

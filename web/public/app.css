@@ -1,0 +1,50 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.28 -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #101214;
+  color: #f8f9f9;
+  --ink: #f8f9f9;
+  --muted: #b8c1c8;
+  --panel: #24282d;
+  --mint: #a8f0c6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main {
+  max-width: 29rem;
+  margin: 0 auto;
+  min-height: 100dvh;
+  padding: max(18px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(21px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+header { display: flex; align-items: end; justify-content: space-between; gap: 4px; margin-bottom: 9px; }
+h1 { font-size: 25px; line-height: 1; letter-spacing: -0.04em; margin: 2px 0 0; }
+h2 { font-size: 13px; margin: 10px 0 4px; color: var(--muted); }
+p { margin: 4px 0; }
+.kicker { color: var(--mint); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
+.badge { padding: 3px 5px; border-radius: 5px; color: #101214; background: var(--mint); font-size: 9px; font-weight: 800; }
+.badge.demo { background: #ffd796; }
+.stack { display: grid; gap: 5px; }
+.row { display: flex; gap: 5px; }
+.row > * { flex: 1; min-width: 0; }
+.row > .star { flex: 0 0 38px; text-align: center; }
+button, input, select {
+  min-height: 38px; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: var(--panel); color: var(--ink); font: inherit;
+}
+button { text-align: left; font-weight: 680; cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--mint); }
+button.primary { background: var(--mint); color: #111815; }
+button.compact { font-size: 12px; }
+button.line, .line { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
+.label { font-size: 11px; color: var(--muted); }
+.line .label { display: block; }
+.number { font-size: 19px; font-weight: 800; color: var(--mint); font-variant-numeric: tabular-nums; }
+.primary .number { color: inherit; }
+.stop { min-height: 39px; padding: 5px 7px; background: var(--panel); border-radius: 7px; font-size: 13px; }
+.stop strong { min-width: max-content; color: var(--mint); }
+.status { font-size: 12px; color: var(--muted); }
+.controls { margin-bottom: 7px; }
+select { width: 100%; }
+pre { font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.results { margin-top: 7px; }
