@@ -126,7 +126,8 @@ export function createBusApp(back) {
           ]);
           if (geometry.status !== "fulfilled" && live.status !== "fulfilled") throw new Error();
           const buses = (live.value?.data ?? []).filter(bus => bus &&
-            String(bus.pathid ?? bus.direction) === String(path.pathid));
+            String(bus.pathid ?? bus.direction) === String(path.pathid))
+            .map(bus => ({ ...bus, route_name: routeLabel(route), path_name: path.name }));
           return { curve: geometry.value ? routeGeometry(geometry.value.data) : [], buses,
             source: geometry.value?.source === "mock" || live.value?.source === "mock" ? "mock" : "live",
             notice: geometry.status === "rejected" ? "無法取得路徑，仍顯示站牌。" :
@@ -264,7 +265,43 @@ export function createBusApp(back) {
       stack.append(stopButton(item.stop, showFavorites, eta));
       entries.push({ stop: item.stop, eta });
     }
-    if (entries.length) onScreenExit(pollETAs(signal => loadStopETAs(entries, signal, () => isCurrent(screen))).stop);
+    if (entries.length) {
+      stack.prepend(action("地圖", () => favoritesMap(entries.map(entry => entry.stop)), "compact"));
+      onScreenExit(pollETAs(signal => loadStopETAs(entries, signal, () => isCurrent(screen))).stop);
+    }
+  }
+
+  // One map for every favorite stop: each route's path, its buses in that direction, nearest bus highlighted.
+  async function favoritesMap(stops) {
+    const paths = [...new Map(stops.map(stop => [`${stop.routeid}:${stop.pathid}`, stop])).values()];
+    const fixed = new Map();
+    let user;
+    try {
+      const sample = await bridge?.location();
+      if (sample) user = [sample.latitude, sample.longitude];
+    } catch {}
+    openTransitMap({ title: "收藏地圖", user, stops: [], back: showFavorites, async load() {
+      const results = await Promise.all(paths.map(async item => {
+        const id = encodeURIComponent(item.routeid);
+        const cached = fixed.get(item) ?? {};
+        const [geometry, list, live] = await Promise.allSettled([
+          cached.curve ?? api(`routes/${id}/paths/${encodeURIComponent(item.pathid)}/points`).then(r => routeGeometry(r.data)),
+          cached.stops ?? api(`routes/${id}/stops`).then(r => r.data.paths
+            .find(path => String(path.pathid) === String(item.pathid))?.stops ?? []),
+          api(`routes/${id}/realtime/buses`)
+        ]);
+        fixed.set(item, { curve: geometry.value, stops: list.value });
+        const wanted = new Set(stops.filter(stop => stop.routeid === item.routeid &&
+          String(stop.pathid) === String(item.pathid)).map(stop => String(stop.stopid)));
+        return { curve: geometry.value ?? [], source: live.value?.source,
+          stops: (list.value ?? []).filter(stop => wanted.has(String(stop.stopid))),
+          buses: (live.value?.data ?? []).filter(bus => bus && String(bus.pathid ?? bus.direction) === String(item.pathid))
+            .map(bus => ({ ...bus, route_name: item.route_name, path_name: item.path_name })) };
+      }));
+      return { curves: results.map(item => item.curve).filter(curve => curve.length),
+        stops: results.flatMap(item => item.stops), buses: results.flatMap(item => item.buses),
+        source: results.some(item => item.source === "mock") ? "mock" : "live" };
+    } });
   }
 
   function openImport() {

@@ -6,16 +6,18 @@ struct TransitMapData: Identifiable, Equatable {
         let id: Int
         let coordinate: CLLocationCoordinate2D
         let name: String
+        var detail = ""
+        var near = false
 
         static func == (a: Place, b: Place) -> Bool {
-            a.id == b.id && a.name == b.name &&
+            a.id == b.id && a.name == b.name && a.detail == b.detail && a.near == b.near &&
                 a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude
         }
     }
 
     let id: UUID
     let title: String
-    let route: [CLLocationCoordinate2D]
+    let routes: [[CLLocationCoordinate2D]]
     let stops: [Place]
     let buses: [Place]
     let showsUser: Bool
@@ -23,7 +25,7 @@ struct TransitMapData: Identifiable, Equatable {
 
     static func == (a: TransitMapData, b: TransitMapData) -> Bool {
         a.id == b.id && a.title == b.title && a.stops == b.stops && a.buses == b.buses &&
-            a.showsUser == b.showsUser && a.route.count == b.route.count
+            a.showsUser == b.showsUser && a.routes.map(\.count) == b.routes.map(\.count)
     }
 
     /// Returns nil when the payload has nothing to draw.
@@ -42,17 +44,21 @@ struct TransitMapData: Identifiable, Equatable {
             ((arguments[key] as? [Any]) ?? []).prefix(limit).enumerated().compactMap { index, value in
                 guard let point = coordinate(value) else { return nil }
                 let name = ((value as? [AnyHashable: Any])?["name"] as? String).map { String($0.prefix(40)) } ?? ""
-                return Place(id: index, coordinate: point, name: name)
+                let item = value as? [AnyHashable: Any]
+                return Place(id: index, coordinate: point, name: name,
+                             detail: (item?["detail"] as? String).map { String($0.prefix(60)) } ?? "",
+                             near: item?["near"] as? Bool ?? false)
             }
         }
         self.id = id
         title = (arguments["title"] as? String).map { String($0.prefix(40)) } ?? "地圖"
-        route = ((arguments["route"] as? [Any]) ?? []).prefix(5000).compactMap(coordinate)
+        let lines = (arguments["routes"] as? [[Any]]) ?? [(arguments["route"] as? [Any]) ?? []]
+        routes = lines.prefix(8).map { $0.prefix(5000).compactMap(coordinate) }.filter { $0.count > 1 }
         stops = places("stops", limit: 300)
         buses = places("buses", limit: 100)
         showsUser = arguments["showsUser"] as? Bool ?? false
         origin = coordinate(arguments["origin"])
-        if route.isEmpty && stops.isEmpty && buses.isEmpty && !showsUser { return nil }
+        if routes.isEmpty && stops.isEmpty && buses.isEmpty && !showsUser { return nil }
     }
 }
 
@@ -73,15 +79,15 @@ struct TransitMapScreen: View {
         if let origin = data.origin {
             return .region(MKCoordinateRegion(center: origin, latitudinalMeters: 700, longitudinalMeters: 700))
         }
-        return data.showsUser ? .userLocation(fallback: .automatic) : .automatic
+        return .automatic
     }
 
     private static let routeColor = Color(red: 0.2, green: 0.84, blue: 0.55)
 
     var body: some View {
         Map(position: $camera, selection: $selected) {
-            if data.route.count > 1 {
-                MapPolyline(coordinates: data.route)
+            ForEach(data.routes.indices, id: \.self) { index in
+                MapPolyline(coordinates: data.routes[index])
                     .stroke(Self.routeColor, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
             ForEach(data.stops) { stop in
@@ -94,15 +100,17 @@ struct TransitMapScreen: View {
                 .annotationTitles(selected == stop.id ? .visible : .hidden)
                 .tag(stop.id)
             }
-            ForEach(data.buses) { bus in
+            ForEach(data.buses.sorted { !$0.near && $1.near }) { bus in
                 Annotation(bus.name, coordinate: bus.coordinate, anchor: .center) {
                     Image(systemName: "bus.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: selected == Self.busTag + bus.id ? 16 : 13, weight: .bold))
                         .foregroundStyle(.black)
                         .padding(5)
-                        .background(.orange, in: Circle())
+                        .background(bus.near ? Color.pink : .orange, in: Circle())
                         .overlay(Circle().stroke(.white, lineWidth: 1.5))
                 }
+                .annotationTitles(.hidden)
+                .tag(Self.busTag + bus.id)
             }
             if data.showsUser { UserAnnotation() }
         }
@@ -111,13 +119,17 @@ struct TransitMapScreen: View {
         .ignoresSafeArea()
         .overlay(alignment: .top) {
             if let caption {
-            Text(caption)
-                .font(.system(size: 14, weight: .semibold))
+                VStack(spacing: 0) {
+                    Text(caption.0).font(.system(size: 14, weight: .semibold))
+                    if !caption.1.isEmpty { Text(caption.1).font(.system(size: 12)) }
+                }
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 3)
-                .background(.black.opacity(0.75), in: Capsule())
+                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
                 .padding(.top, 2)
+                .padding(.horizontal, 8)
                 .allowsHitTesting(false)
             }
         }
@@ -125,7 +137,7 @@ struct TransitMapScreen: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("關閉", systemImage: "xmark", action: close)
             }
-            if data.showsUser {
+            if data.origin != nil {
                 ToolbarItem(placement: .bottomBar) {
                     Button(overview ? "回到我的位置" : "顯示全部", systemImage: overview ? "location.fill" : "map") {
                         overview.toggle()
@@ -141,10 +153,15 @@ struct TransitMapScreen: View {
         selected == id ? 16 : data.stops.count > 30 ? 7 : 11
     }
 
-    private var caption: String? {
-        if let selected, let stop = data.stops.first(where: { $0.id == selected }), !stop.name.isEmpty {
-            return stop.name
+    private static let busTag = 10_000
+
+    private var caption: (String, String)? {
+        if let selected, let bus = data.buses.first(where: { Self.busTag + $0.id == selected }) {
+            return (bus.name.isEmpty ? "公車" : bus.name, bus.near && !bus.detail.isEmpty ? "\(bus.detail) · 最近" : bus.detail)
         }
-        return data.buses.isEmpty ? nil : "\(data.buses.count) 輛公車"
+        if let selected, let stop = data.stops.first(where: { $0.id == selected }), !stop.name.isEmpty {
+            return (stop.name, "")
+        }
+        return data.buses.isEmpty ? nil : ("\(data.buses.count) 輛公車", "")
     }
 }

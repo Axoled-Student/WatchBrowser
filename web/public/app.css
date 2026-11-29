@@ -71,6 +71,7 @@ body[data-map] main { position: sticky; top: 0; }
 .map-route { fill: none; stroke: #a8f0c6; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .map-stop { fill: #fff; stroke: #19232d; stroke-width: 1; }
 .map-bus { fill: #ffcf71; stroke: #101214; stroke-width: 1; }
+.map-bus.near { fill: #ff6fa5; }
 .map-origin { fill: #8ac5ff; stroke: #fff; stroke-width: 1; }
 body[data-map] .transit-map ~ .status { font-size: 14px; margin: 0; }
 textarea { width: 100%; min-height: 85px; }

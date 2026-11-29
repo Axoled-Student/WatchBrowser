@@ -47,10 +47,26 @@ export function routeGeometry({ polyline, points }) {
 }
 
 const busName = bus => String(bus?.plate ?? bus?.plate_numb ?? bus?.PlateNumb ?? bus?.id ?? "");
+const busDetail = bus => [bus?.route_name ?? bus?.routeid, bus?.path_name && `往 ${bus.path_name}`,
+  Number.isFinite(Number(bus?.speed)) && `${Math.round(Number(bus.speed))} km/h`].filter(Boolean).join(" · ");
+const curvesOf = data => data.curves ?? (data.curve?.length ? [data.curve] : []);
+// Index of the bus closest to `origin`, or -1.
+function nearestBus(buses, origin) {
+  if (!origin) return -1;
+  const aspect = Math.cos(origin[0] * Math.PI / 180);
+  let best = -1, least = Infinity;
+  buses.forEach((bus, index) => {
+    const point = coordinate(bus);
+    if (!point) return;
+    const distance = Math.hypot(point[0] - origin[0], (point[1] - origin[1]) * aspect);
+    if (distance < least) { least = distance; best = index; }
+  });
+  return best;
+}
 const stopName = stop => String(stop?.name ?? stop?.stop_name ?? stop?.StopName ?? "");
 
 // Shows the watch's native Apple Maps sheet and keeps bus positions fresh until it is closed.
-async function openNativeMap({ title, origin, stops, load }) {
+async function openNativeMap({ title, origin, user, stops, load }) {
   const place = name => row => {
     const point = coordinate(row);
     return point && { lat: point[0], lon: point[1], name: name(row) };
@@ -61,9 +77,15 @@ async function openNativeMap({ title, origin, stops, load }) {
     busy = true;
     try {
       const data = await load();
-      if (open) await bridge.map({ title, route: data.curve ?? [], showsUser: Boolean(origin), origin: origin ?? null,
-        stops: stops.map(place(stopName)).filter(Boolean),
-        buses: data.buses.map(place(busName)).filter(Boolean) });
+      const curves = curvesOf(data);
+      const near = nearestBus(data.buses, user);
+      if (open) await bridge.map({ title, route: curves[0] ?? [], routes: curves,
+        showsUser: Boolean(origin ?? user), origin: origin ?? null,
+        stops: (data.stops ?? stops).map(place(stopName)).filter(Boolean),
+        buses: data.buses.map((bus, index) => {
+          const item = place(busName)(bus);
+          return item && { ...item, detail: busDetail(bus), near: index === near };
+        }).filter(Boolean) });
     } finally { busy = false; }
   };
   await send();
@@ -76,12 +98,13 @@ export function openTransitMap(options) {
   return openNativeMap(options).catch(() => openWebMap(options));
 }
 
-function openWebMap({ title, back, origin, stops, load }) {
+function openWebMap({ title, back, origin = null, user, stops, load }) {
+  origin ??= user ?? null;
   const [stack, screen] = section(title, back);
   const svg = graphic("svg", { viewBox: `0 0 ${size} ${size}`, class: "transit-map", role: "img", "aria-label": title });
   const status = element("p", "", "status");
   const controls = element("div", null, "row");
-  let zoom = 1, points = [], buses = [], curve = [], shift = [0, 0], pointer;
+  let zoom = 1, points = [], buses = [], near = null, curves = [], shift = [0, 0], pointer;
   const refresh = action("更新", update, "compact");
   for (const [label, factor] of [["縮小", 0.8], ["放大", 1.25]]) {
     controls.append(action(label, () => changeZoom(factor), "compact"));
@@ -133,9 +156,10 @@ function openWebMap({ title, back, origin, stops, load }) {
     try {
       const data = await load();
       if (!isCurrent(screen)) return;
-      curve = data.curve ?? [];
-      points = stops.map(coordinate).filter(Boolean);
+      curves = curvesOf(data);
+      points = (data.stops ?? stops).map(coordinate).filter(Boolean);
       buses = data.buses.map(coordinate).filter(Boolean);
+      near = user ? coordinate(data.buses[nearestBus(data.buses, user)]) : null;
       showSource(data.source);
       status.textContent = data.notice ?? (data.source === "mock" ? "示範地圖" :
         buses.length ? "● 站牌　◆ 公車" : "目前沒有公車位置。");
@@ -148,7 +172,7 @@ function openWebMap({ title, back, origin, stops, load }) {
   }
 
   function draw() {
-    const bounds = [...curve, ...points, ...(origin ? [origin] : [])];
+    const bounds = [...curves.flat(), ...points, ...(origin ? [origin] : [])];
     if (!bounds.length) bounds.push(...buses);
     if (!bounds.length) return;
     const extrema = bounds.reduce(([south, north, west, east], [lat, lon]) =>
@@ -161,7 +185,7 @@ function openWebMap({ title, back, origin, stops, load }) {
     const project = ([y, x]) => [size / 2 + shift[0] + (x - lon) * scale * aspect,
       size / 2 + shift[1] - (y - lat) * scale];
     const features = [];
-    if (curve.length > 1) features.push(graphic("polyline", {
+    for (const curve of curves) if (curve.length > 1) features.push(graphic("polyline", {
       points: curve.map(project).map(point => point.map(n => n.toFixed(1)).join(",")).join(" "),
       class: "map-route"
     }));
@@ -171,7 +195,7 @@ function openWebMap({ title, back, origin, stops, load }) {
     }
     for (const point of buses) {
       const [x, y] = project(point);
-      features.push(graphic("path", { d: `M${x},${y - 5} l5,5 -5,5 -5,-5 Z`, class: "map-bus" }));
+      features.push(graphic("path", { d: `M${x},${y - 5} l5,5 -5,5 -5,-5 Z`, class: near && point[0] === near[0] && point[1] === near[1] ? "map-bus near" : "map-bus" }));
     }
     if (origin) {
       const [cx, cy] = project(origin);
