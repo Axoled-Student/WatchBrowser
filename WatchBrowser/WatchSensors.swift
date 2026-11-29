@@ -30,12 +30,12 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
         motion.stopDeviceMotionUpdates()
         altimeter.stopRelativeAltitudeUpdates()
         altitude = nil
-        finishLocation(nil, "Location request cancelled.")
+        finishLocation(nil, "已取消定位。")
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
     }
 
     func readLocation(_ reply: @escaping WatchBridgeReply) {
-        guard locationReply == nil else { return reply(nil, "A location request is already running.") }
+        guard locationReply == nil else { return reply(nil, "正在取得定位。") }
         #if targetEnvironment(simulator)
         let timeout: Duration = .seconds(4)
         #else
@@ -45,7 +45,7 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
         locationTimeout = Task { [weak self] in
             try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
-            self?.locationUnavailable("Location timed out.")
+            self?.locationUnavailable("定位逾時。")
         }
         requestAuthorizedLocation()
     }
@@ -57,7 +57,7 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
         case .authorizedAlways, .authorizedWhenInUse:
             if CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
             location.startUpdatingLocation()
-        default: locationUnavailable("Location permission is unavailable.")
+        default: locationUnavailable("未取得定位權限。")
         }
     }
 
@@ -84,11 +84,11 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         let code = (error as? CLError)?.code
         if code == .denied {
-            return locationUnavailable("Location permission is unavailable.")
+            return locationUnavailable("未取得定位權限。")
         }
         #if !targetEnvironment(simulator)
         if code != .locationUnknown {
-            finishLocation(nil, error.localizedDescription)
+            finishLocation(nil, "無法取得定位。")
         }
         #endif
     }

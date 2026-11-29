@@ -47,7 +47,7 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
     NSURLResponse *response = [navigation response];
     BOOL allowed = SameOrigin(response.URL, self.startURL);
     if ([navigation isForMainFrame] && !allowed) {
-        self.onStatus(@"The page redirected to a different origin.");
+        self.onStatus(@"此網頁重新導向至其他網站。");
     }
     decision(allowed ? 1 : 0);
 }
@@ -58,29 +58,29 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 
 - (void)webView:(id)webView didFailProvisionalNavigation:(id)navigation withError:(NSError *)error {
     if (error.code != NSURLErrorCancelled || ![error.domain isEqualToString:NSURLErrorDomain]) {
-        self.onStatus(error.localizedDescription);
+        self.onStatus(@"無法載入網頁。");
     }
 }
 
 - (void)webView:(id)webView didFailNavigation:(id)navigation withError:(NSError *)error {
-    self.onStatus(error.localizedDescription);
+    self.onStatus(@"無法載入網頁。");
 }
 
 - (void)webViewWebContentProcessDidTerminate:(id)webView {
-    self.onStatus(@"The WebKit content process stopped.");
+    self.onStatus(@"網頁內容已停止執行。");
 }
 
 - (void)userContentController:(id)controller didReceiveScriptMessage:(id)message replyHandler:(WatchBridgeReply)reply {
     id frame = [message frameInfo];
     if (![frame isMainFrame] || !SameOrigin([[frame request] URL], self.startURL)) {
-        reply(nil, @"WatchBridge is unavailable to this origin.");
+        reply(nil, @"此網站無法使用手錶功能。");
         return;
     }
     id body = [message body];
     if (![body isKindOfClass:NSDictionary.class] ||
         ![body[@"method"] isKindOfClass:NSString.class] ||
         ![body[@"arguments"] isKindOfClass:NSDictionary.class]) {
-        reply(nil, @"Invalid WatchBridge request.");
+        reply(nil, @"手錶功能請求不正確。");
         return;
     }
     self.onMessage(body[@"method"], body[@"arguments"], reply);
@@ -101,14 +101,14 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     Class worldClass = NSClassFromString(@"WKContentWorld");
     if (!webKit || !viewClass || ![webClass isSubclassOfClass:viewClass] ||
         !configuration || !scriptClass || !worldClass) {
-        onStatus(@"WebKit is unavailable on this watch.");
+        onStatus(@"此手錶無法使用網頁引擎。");
         return nil;
     }
 
     id config = [configuration new];
     id controller = [config userContentController];
     if (![controller respondsToSelector:@selector(addScriptMessageHandlerWithReply:contentWorld:name:)]) {
-        onStatus(@"This version of WebKit does not support WatchBridge.");
+        onStatus(@"此網頁引擎版本不支援手錶功能。");
         return nil;
     }
     WebContainerDelegate *delegate = [WebContainerDelegate new];
@@ -121,7 +121,7 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
 
     NSObject *webView = [[webClass alloc] initWithFrame:CGRectZero configuration:config];
     if (!webView) {
-        onStatus(@"WebKit could not create a view.");
+        onStatus(@"無法開啟網頁檢視。");
         return nil;
     }
     id scrollView = [webView scrollView];

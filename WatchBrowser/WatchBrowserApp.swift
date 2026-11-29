@@ -35,11 +35,11 @@ private struct BrowserScreen: View {
             }
             if bridge.webView == nil || bridge.error != nil {
                 VStack(spacing: 6) {
-                    Text(bridge.error ?? "Loading…")
+                    Text(bridge.error ?? "載入中…")
                         .font(.footnote)
                     if bridge.error != nil {
-                        Button("Retry") { bridge.load(url) }
-                        Button("Website") { settings = true }
+                        Button("重試") { bridge.load(url) }
+                        Button("網站設定") { settings = true }
                     }
                 }
                 .multilineTextAlignment(.center)
@@ -51,7 +51,7 @@ private struct BrowserScreen: View {
                 .contentShape(Rectangle())
                 .frame(width: 20, height: 24)
                 .onLongPressGesture { settings = true }
-                .accessibilityLabel("Website settings")
+                .accessibilityLabel("網站設定")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { settings = true }
         }
@@ -90,23 +90,23 @@ private struct WebsiteSettings: View {
 
     var body: some View {
         ScrollView {
-            Text("Website").font(.headline)
-            TextField("HTTPS address", text: $current)
+            Text("網站設定").font(.headline)
+            TextField("HTTPS 網址", text: $current)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Open") {
+            Button("開啟") {
                 guard let url = BrowserConfig.httpsURL(current) else { return }
                 save(url.absoluteString)
                 dismiss()
             }
             .disabled(BrowserConfig.httpsURL(current) == nil)
             if canReset {
-                Button("Reset to default") {
+                Button("恢復預設網址") {
                     save("")
                     dismiss()
                 }
             }
-            Button("Cancel", role: .cancel) { dismiss() }
+            Button("取消", role: .cancel) { dismiss() }
         }
     }
 }
@@ -119,11 +119,11 @@ private struct KeyboardScreen: View {
     var body: some View {
         ScrollView {
             Text(request.prompt).font(.headline)
-            TextField("Type here", text: $text)
+            TextField("請輸入文字", text: $text)
                 .autocorrectionDisabled()
                 .onSubmit { finish(text) }
-            Button("Submit") { finish(text) }
-            Button("Cancel", role: .cancel) { finish(nil) }
+            Button("送出") { finish(text) }
+            Button("取消", role: .cancel) { finish(nil) }
         }
         .onAppear { text = request.initial }
     }

@@ -11,8 +11,9 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_WKWatchOnly: YES
-        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Show nearby bus stops and location diagnostics.
-        INFOPLIST_KEY_NSMotionUsageDescription: Display watch motion and altitude in bridge diagnostics.
+        INFOPLIST_KEY_CFBundleDisplayName: 手錶應用程式
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 顯示附近的公車站牌並測試定位功能。
+        INFOPLIST_KEY_NSMotionUsageDescription: 在感測器診斷中顯示手錶的動作與高度。
         SWIFT_OBJC_BRIDGING_HEADER: WatchBrowser/WebContainer.h
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: 4

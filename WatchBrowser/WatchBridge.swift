@@ -55,7 +55,7 @@ final class WatchBridge: ObservableObject {
                 else { log.notice("HTTPS page loaded") }
             }
         } _: { [weak self] method, arguments, reply in
-            guard let self, self.generation == current else { return reply(nil, "The page was replaced.") }
+            guard let self, self.generation == current else { return reply(nil, "網頁已切換。") }
             self.receive(method, arguments: arguments, reply: reply)
         }
     }
@@ -67,21 +67,21 @@ final class WatchBridge: ObservableObject {
         switch method {
         case "haptic":
             guard let name = arguments["type"] as? String, let type = Self.haptics[name] else {
-                return reply(nil, "Unsupported haptic type.")
+                return reply(nil, "不支援此觸覺回饋類型。")
             }
             WKInterfaceDevice.current().play(type)
             log.notice("Haptic: \(name, privacy: .public)")
             reply(true, nil)
         case "keyboard":
-            guard keyboard == nil else { return reply(nil, "The keyboard is already open.") }
-            let prompt = (arguments["prompt"] as? String).map { String($0.prefix(60)) } ?? "Enter text"
+            guard keyboard == nil else { return reply(nil, "鍵盤已開啟。") }
+            let prompt = (arguments["prompt"] as? String).map { String($0.prefix(60)) } ?? "輸入文字"
             let initial = (arguments["initial"] as? String).map { String($0.prefix(256)) } ?? ""
             keyboard = KeyboardRequest(prompt: prompt, initial: initial, reply: reply)
             log.notice("Native keyboard requested")
         case "location": sensors.readLocation(reply)
         case "motion": reply(sensors.readMotion(), nil)
         case "device": reply(sensors.readDevice(), nil)
-        default: reply(nil, "Unknown WatchBridge method.")
+        default: reply(nil, "不支援此手錶功能。")
         }
     }
 
