@@ -288,7 +288,7 @@ export function createBusApp(back) {
       }, "primary"), status);
   }
 
-  async function nearby(initialCity = "Taipei") {
+  async function nearby(initialCity) {
     const [stack, screen] = section("附近站牌", home);
     const city = element("select");
     city.setAttribute("aria-label", "選擇縣市");
@@ -298,7 +298,8 @@ export function createBusApp(back) {
       option.value = value;
       city.append(option);
     }
-    city.value = initialCity;
+    city.value = initialCity ?? "Taipei";
+    let chosen = Boolean(initialCity);
     const gps = element("p", "正在取得定位…", "status");
     const results = element("div", null, "stack");
     const map = action("地圖", () => {
@@ -317,7 +318,7 @@ export function createBusApp(back) {
       } });
     }, "compact");
     stack.append(city, gps, map, results);
-    city.addEventListener("change", load);
+    city.addEventListener("change", () => { chosen = true; load(); });
     let request = 0, position, nearbyResults, polling, entries = [];
     async function load() {
       const token = ++request;
@@ -334,6 +335,12 @@ export function createBusApp(back) {
         });
         if (!isCurrent(screen) || token !== request) return;
         gps.textContent = `${sample.mock ? "模擬定位" : "定位"} · ${sample.latitude.toFixed(4)}, ${sample.longitude.toFixed(4)}`;
+        if (!chosen) {
+          const centers = { Taipei: [25.04, 121.56], NewTaipei: [25.01, 121.46], Taoyuan: [24.99, 121.3],
+            Taichung: [24.15, 120.67], Tainan: [23, 120.21], Kaohsiung: [22.63, 120.3] };
+          const far = ([lat, lon]) => Math.hypot(lat - sample.latitude, lon - sample.longitude);
+          city.value = Object.keys(centers).reduce((a, b) => far(centers[a]) <= far(centers[b]) ? a : b);
+        }
         const result = await api("nearby", { city: city.value, lat: sample.latitude, lon: sample.longitude });
         if (!isCurrent(screen) || token !== request) return;
         showSource(result.source);

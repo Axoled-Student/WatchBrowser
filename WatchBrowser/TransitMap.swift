@@ -19,6 +19,7 @@ struct TransitMapData: Identifiable, Equatable {
     let stops: [Place]
     let buses: [Place]
     let showsUser: Bool
+    let origin: CLLocationCoordinate2D?
 
     static func == (a: TransitMapData, b: TransitMapData) -> Bool {
         a.id == b.id && a.title == b.title && a.stops == b.stops && a.buses == b.buses &&
@@ -50,6 +51,7 @@ struct TransitMapData: Identifiable, Equatable {
         stops = places("stops", limit: 300)
         buses = places("buses", limit: 100)
         showsUser = arguments["showsUser"] as? Bool ?? false
+        origin = coordinate(arguments["origin"])
         if route.isEmpty && stops.isEmpty && buses.isEmpty && !showsUser { return nil }
     }
 }
@@ -57,8 +59,22 @@ struct TransitMapData: Identifiable, Equatable {
 struct TransitMapScreen: View {
     let data: TransitMapData
     let close: () -> Void
-    @State private var camera: MapCameraPosition = .automatic
+    @State private var camera: MapCameraPosition
+    @State private var overview = false
     @State private var selected: Int?
+
+    init(data: TransitMapData, close: @escaping () -> Void) {
+        self.data = data
+        self.close = close
+        _camera = State(initialValue: Self.nearby(data))
+    }
+
+    private static func nearby(_ data: TransitMapData) -> MapCameraPosition {
+        if let origin = data.origin {
+            return .region(MKCoordinateRegion(center: origin, latitudinalMeters: 700, longitudinalMeters: 700))
+        }
+        return data.showsUser ? .userLocation(fallback: .automatic) : .automatic
+    }
 
     private static let routeColor = Color(red: 0.2, green: 0.84, blue: 0.55)
 
@@ -93,7 +109,7 @@ struct TransitMapScreen: View {
         .mapStyle(.standard(pointsOfInterest: .excludingAll, showsTraffic: false))
         .mapControls { }
         .ignoresSafeArea()
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             if let caption {
             Text(caption)
                 .font(.system(size: 14, weight: .semibold))
@@ -101,13 +117,21 @@ struct TransitMapScreen: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 3)
                 .background(.black.opacity(0.75), in: Capsule())
-                .padding(.bottom, 2)
+                .padding(.top, 2)
                 .allowsHitTesting(false)
             }
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("關閉", systemImage: "xmark", action: close)
+            }
+            if data.showsUser {
+                ToolbarItem(placement: .bottomBar) {
+                    Button(overview ? "回到我的位置" : "顯示全部", systemImage: overview ? "location.fill" : "map") {
+                        overview.toggle()
+                        withAnimation { camera = overview ? .automatic : Self.nearby(data) }
+                    }
+                }
             }
         }
         .navigationTitle(data.title)

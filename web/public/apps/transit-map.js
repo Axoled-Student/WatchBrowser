@@ -61,7 +61,7 @@ async function openNativeMap({ title, origin, stops, load }) {
     busy = true;
     try {
       const data = await load();
-      if (open) await bridge.map({ title, route: data.curve ?? [], showsUser: Boolean(origin),
+      if (open) await bridge.map({ title, route: data.curve ?? [], showsUser: Boolean(origin), origin: origin ?? null,
         stops: stops.map(place(stopName)).filter(Boolean),
         buses: data.buses.map(place(busName)).filter(Boolean) });
     } finally { busy = false; }
