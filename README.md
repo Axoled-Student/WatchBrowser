@@ -20,13 +20,19 @@ Touch and hold the bottom-right corner to edit the HTTPS URL or reset it to the 
 
 ## Transit port
 
-Based on the public transit flows and response contracts in [Yet Another Bus App](https://github.com/YetAnotherBusDeveloper/yetanotherbusapp/tree/87dd3a45c63d35be37e523ced682c84d7b29fd7c), notably its route search, stops, realtime ETA, and nearby-stop requests. The watch front end is a new HTML/CSS/JS implementation, not a Flutter bundle or a copy of the upstream UI. It adapts those flows to direction selection, explicit refresh, local route/stop favorites, native watch input, crown scrolling, and a compact diagnostics screen. Maps, accounts, announcements, downloads, and the upstream device database are not ported.
+Based on the public transit flows and response contracts in [Yet Another Bus App](https://github.com/YetAnotherBusDeveloper/yetanotherbusapp), the watch UI supports route search, direction selection, arrival times, nearby stops, and local favorites. From a route or nearby results, select **地圖** to see stops and live bus markers. Route maps also show the route path. These are lightweight diagrams without street tiles; drag to pan and use the Digital Crown or on-screen buttons to zoom.
 
-The Worker proxies four GET endpoints to Yet Another Bus App's default API, `https://bus.avianjay.sbs`; `https://busapp.avianjay.sbs` is its web front end, not its JSON API. Set `UPSTREAM_BASE` in `web/wrangler.jsonc` and redeploy to use a compatible server. Live API data is labeled **即時**; fallback fixtures are labeled **示範** and are not transit advice. Add `?demo=1` to use fixtures, or set `DATA_MODE` to `auto`, `mock`, or `live`. Nearby sends coordinates and the selected city to the Worker; these requests are not cached.
+The Worker proxies transit GET requests to Yet Another Bus App's default API, `https://bus.avianjay.sbs`; `https://busapp.avianjay.sbs` is its web front end. Set `UPSTREAM_BASE` in `web/wrangler.jsonc` and redeploy to use a compatible server. Live API data is labeled **即時**; fallback fixtures are labeled **示範**. Add `?demo=1` to use fixtures, or set `DATA_MODE` to `auto`, `mock`, or `live`. Nearby sends coordinates and the selected city to the Worker; its response is not cached. Maps use shared non-personal city snapshots, filtered to buses within roughly 1 km before returning them to the watch.
+
+**我的收藏** shows arrival estimates for saved stops, including the one-time seed for **臺中高工(高工路)**: 綠3 toward 臺中市議會 and 73 toward 統聯轉運站. Remove either with its star button; it will not be seeded again on that installation.
+
+### YABus account and backups
+
+Automatic account sync is not connected. The YABus OAuth server accepts its official web app's callback but rejected the WatchBrowser URL with `Invalid web redirect URI.`; the native callback also belongs to YABus. WatchBrowser does not request or store account credentials. If you already have the v2 YABus favorites sync document or its JSON payload, **我的收藏 → 備份匯入** can merge route and boarding-stop favorites into local storage without sending the backup anywhere. This is a one-way import, not an account login or an export tool; group labels, station-only favorites and settings are not imported.
 
 ## Adding an app
 
-Add a module under `web/public/apps/` that exports an opener accepting a back callback. Use `section(title, back)` and the helpers in `web/public/ui.js` to render its screen. Import the module and register its Traditional Chinese name, summary, and opener in the `apps` array in `web/public/app.js`; pass `launcher` as the back callback. The shell handles Digital Crown scrolling for every app.
+Add a module under `web/public/apps/` that exports an opener accepting a back callback. Use `section(title, back)` and the helpers in `web/public/ui.js` to render its screen. Register its Traditional Chinese name, icon, theme and opener in the `apps` array in `web/public/app.js`; pass `launcher` as the back callback. The shell handles Digital Crown scrolling unless a screen registers a handler, as the map does for zoom.
 
 ```sh
 node --test web/worker.test.mjs

@@ -1,4 +1,6 @@
 import { action, bridge, element, haptic, isCurrent, section, showSource } from "../ui.js";
+import { openTransitMap, routeGeometry } from "./transit-map.js";
+import { findStopETA, formatETA, importYABusFavorites, mergeFavorites, readFavorites, saveFavorites, stopKey } from "./favorites.js";
 
 const cityNames = { TPE: "臺北市", NWT: "新北市", KEE: "基隆市", TAO: "桃園市", HSZ: "新竹市",
   HSQ: "新竹縣", MIA: "苗栗縣", TXG: "臺中市", CHA: "彰化縣", NAN: "南投縣", YUN: "雲林縣",
@@ -20,15 +22,8 @@ async function api(name, params = {}) {
   return payload;
 }
 
-function readFavorites() {
-  try {
-    const list = JSON.parse(localStorage.getItem("watch-transit-favorites") ?? "[]");
-    return Array.isArray(list) ? list : [];
-  } catch { return []; }
-}
-
 export function createBusApp(back) {
-  let favorites = readFavorites();
+  let favorites = readFavorites(localStorage);
 
   function routeLabel(route) {
     return route.route_name || route.name || route.routeid;
@@ -37,7 +32,7 @@ export function createBusApp(back) {
   function home() {
     const [stack] = section("公車", back);
     stack.append(action("⌕ 查詢路線", () => search("", true), "primary"),
-      action("◎ 附近站牌", nearby), action("★ 我的收藏", showFavorites));
+      action("◎ 附近站牌", () => nearby()), action("★ 我的收藏", showFavorites));
   }
 
   function routeButton(route) {
@@ -101,15 +96,35 @@ export function createBusApp(back) {
   }
 
   async function routeDetails(route, back = () => search(routeLabel(route))) {
-    const [stack, screen] = section(`${routeLabel(route)} 路`, back);
+    const [stack, screen] = section(routeLabel(route), back);
     const controls = element("div", null, "row controls");
     const list = element("div", null, "stack");
     const direction = element("select");
     direction.setAttribute("aria-label", "行駛方向");
     direction.disabled = true;
     const refresh = action("↻ 更新", () => { haptic("retry"); updateETAs(); }, "compact");
+    const map = action("地圖", () => {
+      const path = stops.data.paths.find(item => String(item.pathid) === direction.value);
+      if (!path) return;
+      openTransitMap({ title: "路線地圖", stops: path.stops,
+        back: () => routeDetails({ ...route, pathid: path.pathid }, back), async load() {
+          const [geometry, live] = await Promise.allSettled([
+            api(`routes/${id}/paths/${encodeURIComponent(path.pathid)}/points`),
+            api(`routes/${id}/realtime/buses`)
+          ]);
+          if (geometry.status !== "fulfilled" && live.status !== "fulfilled") throw new Error();
+          const buses = (live.value?.data ?? []).filter(bus => bus &&
+            String(bus.pathid ?? bus.direction) === String(path.pathid));
+          return { curve: geometry.value ? routeGeometry(geometry.value.data) : [], buses,
+            source: geometry.value?.source === "mock" || live.value?.source === "mock" ? "mock" : "live",
+            notice: geometry.status === "rejected" ? "無法取得路徑，仍顯示站牌。" :
+              live.status === "rejected" ? "無法取得公車位置。" : undefined };
+        }
+      });
+    }, "compact");
+    map.disabled = true;
     refresh.disabled = true;
-    controls.append(direction, refresh);
+    controls.append(direction, refresh, map);
     const routeKey = `route:${route.routeid}`;
     const favorite = action("", () => {
       toggleFavorite({ key: routeKey, route });
@@ -136,6 +151,7 @@ export function createBusApp(back) {
         direction.value = route.pathid;
       }
       direction.disabled = direction.options.length < 2;
+      map.disabled = !direction.options.length;
       direction.addEventListener("change", () => { haptic("click"); renderStops(); });
       refresh.disabled = false;
       renderStops();
@@ -176,28 +192,22 @@ export function createBusApp(back) {
     }
   }
 
-  function formatETA(stop) {
-    if (typeof stop?.eta === "number" && stop.eta >= 0) {
-      if (stop.eta < 60) return "即將到站";
-      return `${Math.ceil(stop.eta / 60)} 分鐘`;
-    }
-    return stop?.message || "—";
-  }
-
   function isFavorite(key) { return favorites.some(item => item.key === key); }
 
   function toggleFavorite(item) {
     favorites = isFavorite(item.key) ? favorites.filter(entry => entry.key !== item.key) : [item, ...favorites];
-    try { localStorage.setItem("watch-transit-favorites", JSON.stringify(favorites)); } catch {}
+    saveFavorites(localStorage, favorites);
     haptic("click");
   }
 
-  function stopButton(stop, back) {
-    const key = `stop:${stop.routeid}:${stop.pathid}:${stop.stopid}`;
+  function stopButton(stop, back, eta) {
+    const key = stopKey(stop);
     const row = element("div", null, "row");
     const open = action(null, () => { haptic("success"); routeDetails(stop, back); });
     open.append(element("span", stop.stop_name || "未命名站牌", "label"),
-      element("span", `${routeLabel(stop)} 路${Number.isFinite(stop.distance) ? ` · ${Math.round(stop.distance)} 公尺` : ""}`));
+      element("span", `${routeLabel(stop)}${Number.isFinite(stop.distance) && !eta ? ` · ${Math.round(stop.distance)} 公尺` : ""}`, "number"));
+    if (eta && stop.path_name) open.append(element("span", `往 ${stop.path_name}`, "label"));
+    if (eta) open.append(eta);
     const star = action(isFavorite(key) ? "★" : "☆", () => {
       toggleFavorite({ key, stop });
       if (back === showFavorites) showFavorites();
@@ -209,17 +219,67 @@ export function createBusApp(back) {
   }
 
   function showFavorites() {
-    const [stack] = section("我的收藏", home);
-    if (!favorites.length) stack.append(element("p", "收藏的路線和站牌會顯示在這裡。", "status"));
-    favorites.forEach(item => {
-      if (item.stop) stack.append(stopButton(item.stop, showFavorites));
-      else if (item.route) {
-        stack.append(action(`★ ${routeLabel(item.route)} 路`, () => routeDetails(item.route, showFavorites)));
-      }
-    });
+    const [stack, screen] = section("我的收藏", home);
+    const list = element("div", null, "stack");
+    const controls = element("div", null, "row");
+    const refresh = action("更新到站", loadETAs, "compact");
+    controls.append(refresh, action("備份匯入", openImport, "compact"));
+    stack.append(controls, list);
+    let request = 0;
+
+    async function loadETAs() {
+      const generation = ++request;
+      showSource(null);
+      list.replaceChildren();
+      if (!favorites.length) list.append(element("p", "收藏的路線和站牌會顯示在這裡。", "status"));
+      const pending = new Map();
+      const updates = favorites.map(item => {
+        if (!item.stop) {
+          if (item.route) list.append(action(`★ ${routeLabel(item.route)}`, () => routeDetails(item.route, showFavorites)));
+          return;
+        }
+        const eta = element("span", "正在取得到站…", "favorite-eta");
+        list.append(stopButton(item.stop, showFavorites, eta));
+        const { routeid } = item.stop;
+        if (!pending.has(routeid)) pending.set(routeid, api(`routes/${encodeURIComponent(routeid)}/realtime`));
+        return pending.get(routeid).then(result => {
+          if (!isCurrent(screen) || generation !== request) return;
+          const arrival = findStopETA(result.data, item.stop);
+          eta.textContent = `${result.source === "mock" ? "示範" : "即時"} · ${arrival ? formatETA(arrival) : "無到站資料"}`;
+        }).catch(() => {
+          if (isCurrent(screen) && generation === request) eta.textContent = "無法取得到站時間";
+        });
+      });
+      refresh.disabled = true;
+      await Promise.all(updates);
+      if (isCurrent(screen) && generation === request) refresh.disabled = false;
+    }
+
+    function openImport() {
+      const [panel] = section("匯入收藏", showFavorites);
+      const input = element("textarea");
+      input.placeholder = "貼上 YABus 收藏備份";
+      input.maxLength = 100_000;
+      input.setAttribute("aria-label", input.placeholder);
+      const status = element("p", "", "status");
+      panel.append(element("p", "目前無法登入同步。若已持有 YABus 收藏備份，可匯入路線與站牌；資料只儲存在此裝置。", "status"),
+        input, action("匯入", () => {
+          try {
+            const items = importYABusFavorites(JSON.parse(input.value));
+            if (!items.length) throw new Error();
+            favorites = mergeFavorites(favorites, items);
+            saveFavorites(localStorage, favorites);
+            showFavorites();
+          } catch {
+            status.textContent = "無法匯入，請確認備份含有路線或站牌。";
+          }
+        }, "primary"), status);
+    }
+
+    loadETAs();
   }
 
-  async function nearby() {
+  async function nearby(initialCity = "Taipei") {
     const [stack, screen] = section("附近站牌", home);
     const city = element("select");
     city.setAttribute("aria-label", "選擇縣市");
@@ -229,16 +289,35 @@ export function createBusApp(back) {
       option.value = value;
       city.append(option);
     }
+    city.value = initialCity;
     const gps = element("p", "正在取得定位…", "status");
     const results = element("div", null, "stack");
     const refresh = action("↻ 更新定位", () => { haptic("retry"); load(); }, "compact");
-    stack.append(city, gps, refresh, results);
+    const map = action("地圖", () => {
+      const { data, source } = nearbyResults;
+      const [lat, lon] = position;
+      const selectedCity = city.value;
+      openTransitMap({ title: "附近地圖", origin: position, stops: data, back: () => nearby(selectedCity), async load() {
+        try {
+          const live = await api(`cities/${selectedCity}/buses`, { lat, lon });
+          return { buses: live.data.buses,
+            source: source === "mock" || live.source === "mock" ? "mock" : "live",
+            notice: live.data.stale ? "公車位置可能已過時。" : undefined };
+        } catch {
+          return { buses: [], source, notice: "無法取得公車位置，仍顯示站牌。" };
+        }
+      } });
+    }, "compact");
+    const controls = element("div", null, "row");
+    controls.append(refresh, map);
+    stack.append(city, gps, controls, results);
     city.addEventListener("change", load);
-    let request = 0;
+    let request = 0, position, nearbyResults;
     async function load() {
       const token = ++request;
       refresh.disabled = true;
       city.disabled = true;
+      map.disabled = true;
       gps.textContent = "正在取得定位…";
       showSource(null);
       results.replaceChildren();
@@ -252,7 +331,10 @@ export function createBusApp(back) {
         const result = await api("nearby", { city: city.value, lat: sample.latitude, lon: sample.longitude });
         if (!isCurrent(screen) || token !== request) return;
         showSource(result.source);
-        results.replaceChildren(...(result.data.length ? result.data.map(stop => stopButton(stop, nearby)) :
+        position = [sample.latitude, sample.longitude];
+        nearbyResults = result;
+        map.disabled = false;
+        results.replaceChildren(...(result.data.length ? result.data.map(stop => stopButton(stop, () => nearby(city.value))) :
           [element("p", "此縣市 500 公尺內沒有站牌。", "status")]));
       } catch (error) {
         if (isCurrent(screen) && token === request) results.replaceChildren(element("p", error.message, "status"));

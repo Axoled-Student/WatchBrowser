@@ -3,6 +3,8 @@ const content = document.querySelector("#content");
 const title = document.querySelector("#title");
 const source = document.querySelector("#source");
 let view = 0;
+let crownHandler;
+let screenCleanup;
 
 export function element(tag, text, cls) {
   const node = document.createElement(tag);
@@ -19,8 +21,12 @@ export function action(text, apply, cls = "") {
 }
 
 export function section(name, back) {
+  screenCleanup?.();
+  screenCleanup = undefined;
   view += 1;
+  crownHandler = undefined;
   title.textContent = name;
+  title.title = name;
   showSource(null);
   const stack = element("div", null, "stack");
   if (back) stack.append(action("‹ 返回", back, "compact"));
@@ -40,3 +46,12 @@ export function haptic(type) {
 }
 
 export const isCurrent = screen => view === screen;
+export function onCrown(handler, cleanup) {
+  crownHandler = handler;
+  screenCleanup = cleanup;
+}
+export function handleCrown(delta) {
+  if (!crownHandler) return false;
+  crownHandler(delta);
+  return true;
+}

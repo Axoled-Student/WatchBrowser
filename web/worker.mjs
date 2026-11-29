@@ -36,6 +36,21 @@ function parse(url) {
     return { type: "routes", term,
       path: `/api/v1/routes?${new URLSearchParams({ query: term, limit: "12" })}`, ttl: 120 };
   }
+  const cityBuses = url.pathname.match(/^\/api\/cities\/([A-Za-z]+)\/buses$/);
+  if (cityBuses && CITIES.includes(cityBuses[1])) {
+    const coords = ["lat", "lon"].map(key => query.get(key)?.trim());
+    const [lat, lon] = coords.map(Number);
+    if (!coords.every(Boolean) || !Number.isFinite(lat) || !Number.isFinite(lon) ||
+        Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    return { type: "cityBuses", lat, lon, path: `/api/v1/cities/${cityBuses[1]}/buses`, ttl: 10 };
+  }
+  const geometry = url.pathname.match(/^\/api\/routes\/([A-Za-z0-9_.-]{1,64})\/paths\/(\d{1,6})\/points$/);
+  if (geometry) {
+    const [, id, pathid] = geometry;
+    return { type: "geometry", id, pathid, path: `/api/v1/routes/${id}/paths/${pathid}/points`, ttl: 3600 };
+  }
+  const routeBuses = url.pathname.match(/^\/api\/routes\/([A-Za-z0-9_.-]{1,64})\/realtime\/buses$/);
+  if (routeBuses) return { type: "routeBuses", id: routeBuses[1], path: `/api/v1/routes/${routeBuses[1]}/realtime/buses`, ttl: 10 };
   if (url.pathname === "/api/nearby") {
     const city = query.get("city") ?? "Taipei";
     const rawLat = query.get("lat");
@@ -53,6 +68,23 @@ function parse(url) {
   return { id, type, path: `/api/v1/routes/${encodeURIComponent(id)}/${type}`, ttl: type === "stops" ? 120 : 10 };
 }
 
+function liveData(spec, data) {
+  switch (spec.type) {
+    case "geometry": return typeof data?.polyline === "string" || Array.isArray(data?.points) ? data : null;
+    case "routeBuses": return Array.isArray(data) ? data : Array.isArray(data?.buses) ? data.buses : null;
+    case "cityBuses": return Array.isArray(data?.buses) ? {
+      stale: data.stale === true,
+      buses: data.buses.filter(bus => {
+        const lat = bus?.lat ?? bus?.latitude;
+        const lon = bus?.lon ?? bus?.lng ?? bus?.longitude;
+        return lat != null && lon != null && Math.hypot(lat - spec.lat,
+          (lon - spec.lon) * Math.cos(spec.lat * Math.PI / 180)) <= 0.009;
+      })
+    } : null;
+    default: return (spec.id ? Array.isArray(data?.paths) : Array.isArray(data)) ? data : null;
+  }
+}
+
 function demo(spec) {
   if (spec.type === "routes") {
     const term = spec.term.toLowerCase();
@@ -66,9 +98,15 @@ function demo(spec) {
       distance: Math.round(111_000 * Math.hypot(stop.lat - spec.lat, 0.906 * (stop.lon - spec.lon)))
     }))).filter(stop => stop.distance <= 500).sort((a, b) => a.distance - b.distance).slice(0, 12);
   }
+  if (spec.type === "cityBuses") return { stale: false, buses: [] };
   const route = fixtures.find(row => row.routeid === spec.id);
   if (!route) return null;
   if (spec.type === "stops") return { routeid: route.routeid, name: route.route_name, paths: route.paths };
+  if (spec.type === "geometry") {
+    const path = route.paths.find(item => String(item.pathid) === spec.pathid);
+    return path ? { points: path.stops } : null;
+  }
+  if (spec.type === "routeBuses") return [];
   return { routeid: route.routeid, paths: route.paths.map(({pathid, stops}) => ({
     pathid, stops: stops.map(({stopid}, i) => ({ stopid, eta: i === 0 ? 45 : 90 * (i + 1) }))
   })) };
@@ -100,8 +138,8 @@ export default {
           ...(spec.ttl ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200": spec.ttl, "201-599": 0 } } } : {})
         });
         if (response.ok) {
-          const data = await response.json();
-          if ((spec.id ? Array.isArray(data?.paths) : Array.isArray(data))) return result({ source: "live", data });
+          const data = liveData(spec, await response.json());
+          if (data !== null) return result({ source: "live", data });
         }
         if (response.status === 404) return result({ error: "找不到公車資料。" }, 404);
         console.warn("Transit upstream response unavailable", { endpoint: spec.type, status: response.status });

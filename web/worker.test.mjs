@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import worker from "./worker.mjs";
+import { findStopETA, formatETA, importYABusFavorites, readFavorites, saveFavorites } from "./public/apps/favorites.js";
 
 const get = (path, env = {}) => worker.fetch(new Request(`https://watch.test${path}`), env);
 
@@ -85,4 +86,55 @@ test("auto uses the configured upstream and serves demo routes on HTTP 530", asy
     assert.equal(source, "mock");
     assert.equal(data[0].route_name, "307");
   } finally { upstream.mock.restore(); }
+});
+
+test("map endpoints use YABus geometry, direction buses and a local subset of the city snapshot", async () => {
+  const geometry = { polyline: "_p~iF~ps|U_ulLnnqC" };
+  const bus = { direction: 1, lat: 24.114, lon: 120.662, id: "BUS1" };
+  const requests = new Map([
+    ["/api/v1/routes/TXG73/paths/1/points", geometry],
+    ["/api/v1/routes/TXG73/realtime/buses", { buses: [bus] }],
+    ["/api/v1/cities/Taichung/buses", { stale: true, buses: [bus, { lat: 25, lon: 120 }] }]
+  ]);
+  const upstream = mock.method(globalThis, "fetch", url => Response.json(requests.get(new URL(url).pathname)));
+  try {
+    for (const [path, data] of [
+      ["/api/routes/TXG73/paths/1/points", geometry],
+      ["/api/routes/TXG73/realtime/buses", [bus]],
+      ["/api/cities/Taichung/buses?lat=24.113&lon=120.662", { stale: true, buses: [bus] }]
+    ]) {
+      assert.deepEqual(await (await get(path)).json(), { source: "live", data });
+    }
+    assert.equal((await get("/api/cities/Taichung/buses?lat=24.113")).status, 400);
+    assert.equal((await get("/api/routes/TXG73/paths/abc/points")).status, 400);
+    assert.equal(upstream.mock.callCount(), 3);
+  } finally { upstream.mock.restore(); }
+});
+
+test("the Taichung favorites seed once and match arrival times by direction and stop", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  saveFavorites(storage, [{ key: "route:TPE1", route: { routeid: "TPE1" } }]);
+  const initial = readFavorites(storage);
+  const [green, seventyThree, existing] = initial;
+  assert.equal(green.key, "stop:TXG4030:0:21815");
+  assert.equal(seventyThree.key, "stop:TXG73:1:21938");
+  assert.equal(existing.key, "route:TPE1");
+  const realtime = { paths: [
+    { pathid: 0, stops: [{ stopid: "21938", eta: 3 }] },
+    { pathid: 1, stops: [{ stopid: 21938, eta: 1222 }] }
+  ] };
+  assert.equal(formatETA(findStopETA(realtime, seventyThree.stop)), "21 分鐘");
+  saveFavorites(storage, []);
+  assert.deepEqual(readFavorites(storage), []);
+});
+
+test("imports YABus v2 groups locally without duplicating route and boarding favorites", () => {
+  const boarding = { type: "boarding", provider: "txg", routeId: "TXG4030", routeKey: 4030,
+    routeName: "綠3", pathId: 0, stopId: 21815, rawStopId: "21815", stopName: "臺中高工(高工路)" };
+  const route = { type: "route", provider: "txg", routeId: "TXG73", routeKey: 73, routeName: "73" };
+  const items = importYABusFavorites({ has_data: true, schema_version: 2, revision: 3,
+    payload: { groups: { 通勤: [boarding, route], 常用: [boarding, { type: "station", stationId: "1" }] } } });
+  assert.deepEqual(items.map(item => item.key), ["stop:TXG4030:0:21815", "route:TXG73"]);
+  assert.throws(() => importYABusFavorites({ schema_version: 1, payload: { groups: {} } }));
 });
