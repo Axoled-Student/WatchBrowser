@@ -1,4 +1,4 @@
-const UPSTREAM = "https://bus.avianjay.sbs";
+const DEFAULT_UPSTREAM_BASE = "https://bus.avianjay.sbs";
 const CITIES = ["Taipei", "NewTaipei", "Taoyuan", "Taichung", "Tainan", "Kaohsiung"];
 const fixtureRoutes = [
   { routeid: "DEMO307", route_name: "307", city_code: "TPE", path_name_en: "Banqiao ↔ Taipei" },
@@ -82,7 +82,8 @@ export default {
     const forceMock = env.DATA_MODE === "mock" || url.searchParams.get("demo") === "1" || spec.id?.startsWith("DEMO");
     if (!forceMock) {
       try {
-        const response = await fetch(UPSTREAM + spec.path, {
+        const upstreamBase = (env.UPSTREAM_BASE?.trim() || DEFAULT_UPSTREAM_BASE).replace(/\/+$/, "");
+        const response = await fetch(upstreamBase + spec.path, {
           headers: { Accept: "application/json" },
           redirect: "error",
           signal: AbortSignal.timeout(3500),

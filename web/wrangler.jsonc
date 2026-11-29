@@ -7,5 +7,5 @@
   "routes": [{ "pattern": "applewatch.598787.xyz", "custom_domain": true }],
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "observability": { "enabled": true, "head_sampling_rate": 0.1, "traces": { "enabled": true, "head_sampling_rate": 0.1 } },
-  "vars": { "DATA_MODE": "auto" }
+  "vars": { "DATA_MODE": "auto", "UPSTREAM_BASE": "https://bus.avianjay.sbs" }
 }

@@ -46,3 +46,19 @@ test("proxy preserves successful empty results and falls back on unavailable ups
     assert.equal((await get("/api/routes?query=307", { DATA_MODE: "live" })).status, 502);
   } finally { upstream.mock.restore(); }
 });
+
+test("auto uses the configured upstream and serves demo routes on HTTP 530", async () => {
+  const upstream = mock.method(globalThis, "fetch", async () => new Response(null, { status: 530 }));
+  try {
+    const response = await get("/api/routes?query=307", {
+      DATA_MODE: "auto",
+      UPSTREAM_BASE: "https://transit.example.org/backend/"
+    });
+    assert.equal(upstream.mock.calls[0].arguments[0],
+      "https://transit.example.org/backend/api/v1/routes?query=307&limit=12");
+    assert.equal(response.status, 200);
+    const { source, data } = await response.json();
+    assert.equal(source, "mock");
+    assert.equal(data[0].route_name, "307");
+  } finally { upstream.mock.restore(); }
+});
