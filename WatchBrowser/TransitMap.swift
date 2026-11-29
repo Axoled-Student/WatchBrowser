@@ -72,8 +72,8 @@ struct TransitMapScreen: View {
                 Annotation(stop.name, coordinate: stop.coordinate, anchor: .center) {
                     Circle()
                         .fill(.white)
-                        .stroke(Self.routeColor, lineWidth: 3)
-                        .frame(width: selected == stop.id ? 16 : 11, height: selected == stop.id ? 16 : 11)
+                        .stroke(Self.routeColor, lineWidth: data.stops.count > 30 ? 2 : 3)
+                        .frame(width: dot(stop.id), height: dot(stop.id))
                 }
                 .annotationTitles(selected == stop.id ? .visible : .hidden)
                 .tag(stop.id)
@@ -111,6 +111,10 @@ struct TransitMapScreen: View {
             }
         }
         .navigationTitle(data.title)
+    }
+
+    private func dot(_ id: Int) -> CGFloat {
+        selected == id ? 16 : data.stops.count > 30 ? 7 : 11
     }
 
     private var caption: String? {
