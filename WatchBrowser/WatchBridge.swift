@@ -9,6 +9,7 @@ final class WatchBridge: ObservableObject {
     @Published private(set) var webView: NSObject?
     @Published private(set) var error: String?
     @Published var keyboard: KeyboardRequest?
+    @Published private(set) var map: TransitMapData?
     private let sensors = WatchSensors()
     private var generation = UUID()
 
@@ -29,13 +30,15 @@ final class WatchBridge: ObservableObject {
           const call = (method, args = {}) =>
             window.webkit.messageHandlers.watchBridge.postMessage({ method, arguments: args });
           Object.defineProperty(window, 'WatchBridge', { value: Object.freeze({
-            version: 1,
+            version: 2,
             hapticTypes: Object.freeze(['notification','directionUp','directionDown','success','failure','retry','start','stop','click']),
             haptic: type => call('haptic', {type}),
             keyboard: (options = {}) => call('keyboard', options),
             location: () => call('location'),
             motion: () => call('motion'),
             device: () => call('device'),
+            map: (data = {}) => call('map', data),
+            closeMap: () => call('closeMap'),
             addEventListener: (...args) => window.addEventListener(...args),
             removeEventListener: (...args) => window.removeEventListener(...args)
           }) });
@@ -46,6 +49,7 @@ final class WatchBridge: ObservableObject {
         let current = UUID()
         generation = current
         finishKeyboard(nil)
+        map = nil
         error = nil
         webView = MakeWebContainer(url, Self.script) { [weak self] message in
             DispatchQueue.main.async {
@@ -81,6 +85,17 @@ final class WatchBridge: ObservableObject {
         case "location": sensors.readLocation(reply)
         case "motion": reply(sensors.readMotion(), nil)
         case "device": reply(sensors.readDevice(), nil)
+        case "map":
+            // A second call while the map is open updates it in place (live bus positions).
+            guard let data = TransitMapData(arguments, id: map?.id ?? UUID()) else {
+                return reply(nil, "沒有可顯示的地圖資料。")
+            }
+            if map == nil { log.notice("Native map opened") }
+            map = data
+            reply(true, nil)
+        case "closeMap":
+            closeMap()
+            reply(true, nil)
         default: reply(nil, "不支援此手錶功能。")
         }
     }
@@ -90,6 +105,13 @@ final class WatchBridge: ObservableObject {
         keyboard = nil
         request?.reply(value.map { String($0.prefix(256)) as Any } ?? NSNull(), nil)
         if request != nil { log.notice("Native keyboard completed; submitted: \(value != nil)") }
+    }
+
+    func closeMap() {
+        guard map != nil else { return }
+        map = nil
+        log.notice("Native map closed")
+        if let webView { SendWebEvent(webView, "window.dispatchEvent(new CustomEvent('mapclosed'))") }
     }
 
     func crownDelta(_ delta: Double) {

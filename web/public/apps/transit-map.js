@@ -46,7 +46,37 @@ export function routeGeometry({ polyline, points }) {
   return (Array.isArray(points) ? points : []).map(coordinate).filter(Boolean);
 }
 
-export function openTransitMap({ title, back, origin, stops, load }) {
+const busName = bus => String(bus?.plate ?? bus?.plate_numb ?? bus?.PlateNumb ?? bus?.id ?? "");
+const stopName = stop => String(stop?.name ?? stop?.stop_name ?? stop?.StopName ?? "");
+
+// Shows the watch's native Apple Maps sheet and keeps bus positions fresh until it is closed.
+async function openNativeMap({ title, origin, stops, load }) {
+  const place = name => row => {
+    const point = coordinate(row);
+    return point && { lat: point[0], lon: point[1], name: name(row) };
+  };
+  let open = true, busy = false;
+  const send = async () => {
+    if (busy || !open || document.hidden) return;
+    busy = true;
+    try {
+      const data = await load();
+      if (open) await bridge.map({ title, route: data.curve ?? [], showsUser: Boolean(origin),
+        stops: stops.map(place(stopName)).filter(Boolean),
+        buses: data.buses.map(place(busName)).filter(Boolean) });
+    } finally { busy = false; }
+  };
+  await send();
+  const timer = setInterval(() => send().catch(() => {}), 5000);
+  window.addEventListener("mapclosed", () => { open = false; clearInterval(timer); }, { once: true });
+}
+
+export function openTransitMap(options) {
+  if (!bridge?.map) return openWebMap(options);
+  return openNativeMap(options).catch(() => openWebMap(options));
+}
+
+function openWebMap({ title, back, origin, stops, load }) {
   const [stack, screen] = section(title, back);
   const svg = graphic("svg", { viewBox: `0 0 ${size} ${size}`, class: "transit-map", role: "img", "aria-label": title });
   const status = element("p", "", "status");

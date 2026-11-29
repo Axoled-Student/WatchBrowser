@@ -14,6 +14,8 @@ Screenshots are 410 × 502. The redesigned launcher and transit screens use larg
 | See live arrival times for the two seeded stops | [Taichung favorites](screenshots/10-taichung-favorites.png) |
 | Plot the 綠3 route, stops, and live buses without street tiles | [Route map](screenshots/11-route-map.png) · [Zoomed route map](screenshots/12-route-map-zoom.png) |
 | Plot simulator location, stops, and live buses near Taipei Main Station | [Nearby map](screenshots/13-nearby-map.png) |
+| Native Apple Maps route map on Ultra 1/watchOS 26.5 (demo data; upstream API returned HTTP 530) | [Apple Maps route](screenshots/17-apple-maps-route.png) |
+| Native Apple Maps nearby map with stops and user location (demo data) | [Apple Maps nearby](screenshots/18-apple-maps-nearby.png) |
 
 Both seeded favorites use **臺中高工(高工路)**: 綠3 toward **臺中市議會** (`TXG4030`, path `0`, stop `21815`) and 73 toward **統聯轉運站** (`TXG73`, path `1`, stop `21938`). The favorites screenshot shows live snapshots of **11分** and **20分**. Favorites, route details, and nearby route cards show arrival times in large type to the right of the route number, with the direction and stop below. The live/demo badge remains in the header.
 

@@ -72,6 +72,12 @@ private struct BrowserScreen: View {
                onDismiss: { crownFocused = true }) { request in
             KeyboardScreen(request: request, finish: bridge.finishKeyboard)
         }
+        .sheet(isPresented: Binding(get: { bridge.map != nil }, set: { if !$0 { bridge.closeMap() } }),
+               onDismiss: { crownFocused = true }) {
+            if let map = bridge.map {
+                NavigationStack { TransitMapScreen(data: map, close: bridge.closeMap) }
+            }
+        }
     }
 }
 

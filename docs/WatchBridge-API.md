@@ -1,4 +1,4 @@
-# WatchBridge API v1
+# WatchBridge API v2
 
 `window.WatchBridge` is injected at document start in the top frame only. It is available to pages on the exact configured HTTPS origin (including port). Top-level cross-origin navigation and popups are blocked. Methods are asynchronous; programming errors, unavailable services, and denied device permissions reject the returned Promise unless otherwise stated.
 
@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | `haptic(type)` | One of `notification`, `directionUp`, `directionDown`, `success`, `failure`, `retry`, `start`, `stop`, `click` | `true` when WatchKit accepts the request. This does not imply the simulator emits physical feedback. |
 | `keyboard(options?)` | Object with optional `prompt` (up to 60 characters) and `initial` (up to 256 characters) | Submitted string (up to 256 characters), or `null` if cancelled. Native watchOS input picker offers the available keyboard, dictation, or Scribble for the device and locale. Only one request can be open. |
+| `map(data)` | Object with `title`, `route` (`[lat, lon]` pairs), `stops` and `buses` (`{lat, lon, name}`), and `showsUser` | `true`. Opens native Apple Maps (MapKit) over the page, or updates the open map. Rejects if there is nothing to show. Fires a `mapclosed` window event when the user closes it. |
+| `closeMap()` | None | `true`. Closes the native map. |
 | `location()` | None | `{latitude, longitude, altitude, heading, accuracy, mock}`. WGS84 latitude/longitude, altitude and horizontal accuracy in metres, heading in degrees from north. Unavailable altitude/heading is `null`; permission or fix failure rejects. |
 | `motion()` | None | `{accelerometer, gyroscope, pressure, relativeAltitude, mock}`. Accelerometer axes in g (gravity included), gyro axes in rad/s, barometer in kPa, relative altitude in metres. Unavailable fields are `null`. |
 | `device()` | None | `{batteryLevel, batteryState, mock}`. Battery level is a fraction in `[0, 1]`, or `null`; state is `charging`, `full`, `unplugged`, or `unknown`. |
