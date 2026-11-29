@@ -322,7 +322,7 @@ bridge?.addEventListener("crown", event => {
   const delta = Number(event.detail?.delta);
   if (!Number.isFinite(delta)) return;
   const top = window.scrollY;
-  window.scrollBy(0, Math.max(-80, Math.min(80, delta * 22)));
+  window.scrollBy(0, Math.max(-80, Math.min(80, delta * 240)));
   if (window.scrollY !== top && performance.now() - lastDetent > 140) {
     lastDetent = performance.now();
     haptic("click");

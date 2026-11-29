@@ -11,6 +11,8 @@
 - (void)addScriptMessageHandlerWithReply:(id)handler contentWorld:(id)world name:(NSString *)name;
 + (id)pageWorld;
 - (void)setNavigationDelegate:(id)delegate;
+- (id)scrollView;
+- (void)setContentInsetAdjustmentBehavior:(NSInteger)behavior;
 - (NSURLRequest *)request;
 - (NSURLResponse *)response;
 - (id)targetFrame;
@@ -121,6 +123,10 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     if (!webView) {
         onStatus(@"WebKit could not create a view.");
         return nil;
+    }
+    id scrollView = [webView scrollView];
+    if ([scrollView respondsToSelector:@selector(setContentInsetAdjustmentBehavior:)]) {
+        [scrollView setContentInsetAdjustmentBehavior:2];
     }
     [webView setNavigationDelegate:delegate];
     [webView loadRequest:[NSURLRequest requestWithURL:startURL]];
