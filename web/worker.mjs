@@ -65,7 +65,7 @@ function parse(url) {
   const match = url.pathname.match(/^\/api\/routes\/([A-Za-z0-9_.-]{1,64})\/(stops|realtime)$/);
   if (!match) return;
   const [, id, type] = match;
-  return { id, type, path: `/api/v1/routes/${encodeURIComponent(id)}/${type}`, ttl: type === "stops" ? 120 : 10 };
+  return { id, type, path: `/api/v1/routes/${encodeURIComponent(id)}/${type}`, ttl: type === "stops" ? 120 : 5 };
 }
 
 function liveData(spec, data) {

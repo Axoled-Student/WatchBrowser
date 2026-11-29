@@ -1,6 +1,7 @@
-import { action, bridge, element, haptic, isCurrent, section, showSource } from "../ui.js";
+import { action, bridge, element, haptic, isCurrent, onScreenExit, section, showSource } from "../ui.js";
 import { openTransitMap, routeGeometry } from "./transit-map.js";
 import { findStopETA, formatETA, importYABusFavorites, mergeFavorites, readFavorites, saveFavorites, stopKey } from "./favorites.js";
+import { pollETAs } from "./eta-poll.js";
 
 const cityNames = { TPE: "臺北市", NWT: "新北市", KEE: "基隆市", TAO: "桃園市", HSZ: "新竹市",
   HSQ: "新竹縣", MIA: "苗栗縣", TXG: "臺中市", CHA: "彰化縣", NAN: "南投縣", YUN: "雲林縣",
@@ -8,12 +9,13 @@ const cityNames = { TPE: "臺北市", NWT: "新北市", KEE: "基隆市", TAO: "
   HUA: "花蓮縣", TTT: "臺東縣", PEN: "澎湖縣", KIN: "金門縣", LIE: "連江縣", INT: "公路客運" };
 const cityName = code => cityNames[code] || "";
 
-async function api(name, params = {}) {
+async function api(name, params = {}, signal) {
   const query = new URLSearchParams(params);
   if (new URLSearchParams(location.search).get("demo") === "1") query.set("demo", "1");
   let response, payload;
   try {
-    response = await fetch(`/api/${name}?${query}`, { signal: AbortSignal.timeout(12000) });
+    const timeout = AbortSignal.timeout(12000);
+    response = await fetch(`/api/${name}?${query}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     payload = await response.json();
   } catch {
     throw new Error("暫時無法連線，請稍後再試。");
@@ -42,7 +44,8 @@ export function createBusApp(back) {
   function home() {
     const [stack] = section("公車", back);
     stack.append(action("⌕ 查詢路線", () => search("", true), "primary"),
-      action("◎ 附近站牌", () => nearby()), action("★ 我的收藏", showFavorites));
+      action("◎ 附近站牌", () => nearby()), action("★ 我的收藏", showFavorites),
+      action("備份匯入", openImport, "compact"));
   }
 
   function routeButton(route) {
@@ -112,7 +115,6 @@ export function createBusApp(back) {
     const direction = element("select");
     direction.setAttribute("aria-label", "行駛方向");
     direction.disabled = true;
-    const refresh = action("↻ 更新", () => { haptic("retry"); updateETAs(); }, "compact");
     const map = action("地圖", () => {
       const path = stops.data.paths.find(item => String(item.pathid) === direction.value);
       if (!path) return;
@@ -133,21 +135,21 @@ export function createBusApp(back) {
       });
     }, "compact");
     map.disabled = true;
-    refresh.disabled = true;
-    controls.append(direction, refresh, map);
+    controls.append(direction, map);
     const routeKey = `route:${route.routeid}`;
     const favorite = action("", () => {
       toggleFavorite({ key: routeKey, route });
       favorite.textContent = isFavorite(routeKey) ? "★ 已收藏路線" : "☆ 收藏路線";
     }, "compact");
     favorite.textContent = isFavorite(routeKey) ? "★ 已收藏路線" : "☆ 收藏路線";
-    stack.append(controls, favorite, list);
+    const status = element("p", "", "status");
+    status.hidden = true;
+    stack.append(controls, favorite, status, list);
     list.append(element("p", "正在載入站牌…", "status"));
     const id = encodeURIComponent(route.routeid);
     let stops;
     let realtime;
-    let etaError;
-    let request = 0;
+    let entries = [];
     try {
       stops = await api(`routes/${id}/stops`);
       if (!isCurrent(screen)) return;
@@ -163,46 +165,42 @@ export function createBusApp(back) {
       direction.disabled = direction.options.length < 2;
       map.disabled = !direction.options.length;
       direction.addEventListener("change", () => { haptic("click"); renderStops(); });
-      refresh.disabled = false;
       renderStops();
-      updateETAs();
+      if (direction.options.length) onScreenExit(pollETAs(updateETAs).stop);
     } catch (error) {
       if (isCurrent(screen)) list.replaceChildren(element("p", error.message, "status"));
     }
-    async function updateETAs() {
-      const token = ++request;
-      refresh.disabled = true;
-      refresh.textContent = "更新中…";
-      etaError = null;
-      try { const result = await api(`routes/${id}/realtime`); if (token === request) realtime = result; }
-      catch (error) {
-        if (token === request) {
-          realtime = undefined;
-          etaError = error.message;
-        }
+    async function updateETAs(signal) {
+      try {
+        const result = await api(`routes/${id}/realtime`, stops.source === "mock" ? { demo: "1" } : {}, signal);
+        if (signal.aborted) return;
+        realtime = result;
+        status.hidden = true;
+      } catch (error) {
+        if (signal.aborted) return;
+        realtime = undefined;
+        status.textContent = error.message;
+        status.hidden = false;
       }
-      finally {
-        if (isCurrent(screen) && token === request) {
-          refresh.disabled = false;
-          refresh.textContent = "↻ 更新";
-          renderStops();
-        }
-      }
+      showSource(realtime?.source ?? (stops.source === "mock" ? "mock" : null));
+      renderETAs();
+    }
+    function renderETAs() {
+      const livePath = realtime?.data.paths.find(item => String(item.pathid) === direction.value);
+      const etas = new Map(livePath?.stops?.map(stop => [String(stop.stopid), stop]));
+      for (const { stop, eta } of entries) setETA(eta, formatETA(etas.get(String(stop.stopid))), realtime?.source);
     }
     function renderStops() {
       const path = stops.data.paths.find(item => String(item.pathid) === direction.value);
-      const livePath = realtime?.data.paths.find(item => String(item.pathid) === direction.value);
-      const etas = new Map(livePath?.stops?.map(stop => [String(stop.stopid), stop]));
-      showSource(stops.source === "mock" || realtime?.source === "mock" ? "mock" : realtime && !etaError ? "live" : null);
-      const rows = (path?.stops ?? []).map(stop => {
-        const eta = element("strong", formatETA(etas.get(String(stop.stopid))), "stop-eta");
+      entries = (path?.stops ?? []).map(stop => ({ stop, eta: element("strong", null, "stop-eta") }));
+      const rows = entries.map(({ stop, eta }) => {
         return stopCard(element("div", null, "stop-card"), {
           route_name: routeLabel(route), stop_name: stop.stop_name || stop.name || `第 ${stop.seq} 站`
         }, eta, path.name);
       });
       if (!rows.length) rows.push(element("p", "此方向沒有站牌。", "status"));
-      if (etaError) rows.unshift(element("p", etaError, "status"));
       list.replaceChildren(...rows);
+      renderETAs();
     }
   }
 
@@ -229,78 +227,65 @@ export function createBusApp(back) {
     return row;
   }
 
-  async function loadStopETAs(entries, current, source = null) {
+  function setETA(eta, value, source) {
+    if (eta.textContent !== value) eta.textContent = value;
+    eta.classList.toggle("demo-eta", source === "mock");
+  }
+
+  async function loadStopETAs(entries, signal, current, source = null) {
     const pending = new Map();
     const sources = new Set(source ? [source] : []);
-    function updateSource() { showSource(sources.size > 1 ? "mixed" : sources.values().next().value); }
     await Promise.all(entries.map(async ({ stop, eta }) => {
       const { routeid } = stop;
       if (!pending.has(routeid)) pending.set(routeid, api(`routes/${encodeURIComponent(routeid)}/realtime`,
-        source === "mock" ? { demo: "1" } : {}));
+        source === "mock" ? { demo: "1" } : {}, signal));
       try {
         const result = await pending.get(routeid);
-        if (!current()) return;
-        eta.textContent = formatETA(findStopETA(result.data, stop));
-        if (result.source === "mock") eta.classList.add("demo-eta");
+        if (signal.aborted || !current()) return;
+        setETA(eta, formatETA(findStopETA(result.data, stop)), result.source);
         sources.add(result.source);
-        updateSource();
       } catch {
-        if (current()) eta.textContent = "無到站資料";
+        if (!signal.aborted && current()) setETA(eta, "無到站資料");
       }
     }));
+    if (!signal.aborted && current()) showSource(sources.size > 1 ? "mixed" : sources.values().next().value);
   }
 
   function showFavorites() {
     const [stack, screen] = section("我的收藏", home);
-    const list = element("div", null, "stack");
-    const controls = element("div", null, "row");
-    const refresh = action("更新到站", loadETAs, "compact");
-    controls.append(refresh, action("備份匯入", openImport, "compact"));
-    stack.append(controls, list);
-    let request = 0;
-
-    async function loadETAs() {
-      const generation = ++request;
-      showSource(null);
-      list.replaceChildren();
-      if (!favorites.length) list.append(element("p", "收藏的路線和站牌會顯示在這裡。", "status"));
-      const entries = [];
-      for (const item of favorites) {
-        if (!item.stop) {
-          if (item.route) list.append(action(`★ ${routeLabel(item.route)}`, () => routeDetails(item.route, showFavorites)));
-          continue;
-        }
-        const eta = element("strong", "…", "stop-eta");
-        list.append(stopButton(item.stop, showFavorites, eta));
-        entries.push({ stop: item.stop, eta });
+    if (!favorites.length) stack.append(element("p", "收藏的路線和站牌會顯示在這裡。", "status"));
+    const entries = [];
+    for (const item of favorites) {
+      if (!item.stop) {
+        if (item.route) stack.append(action(`★ ${routeLabel(item.route)}`, () => routeDetails(item.route, showFavorites)));
+        continue;
       }
-      refresh.disabled = true;
-      await loadStopETAs(entries, () => isCurrent(screen) && generation === request);
-      if (isCurrent(screen) && generation === request) refresh.disabled = false;
+      const eta = element("strong", "…", "stop-eta");
+      stack.append(stopButton(item.stop, showFavorites, eta));
+      entries.push({ stop: item.stop, eta });
     }
+    if (entries.length) onScreenExit(pollETAs(signal => loadStopETAs(entries, signal, () => isCurrent(screen))).stop);
+  }
 
-    function openImport() {
-      const [panel] = section("匯入收藏", showFavorites);
-      const input = element("textarea");
-      input.placeholder = "貼上 YABus 收藏備份";
-      input.maxLength = 100_000;
-      input.setAttribute("aria-label", input.placeholder);
-      const status = element("p", "", "status");
-      panel.append(element("p", "目前無法登入同步。若已持有 YABus 收藏備份，可匯入路線與站牌；資料只儲存在此裝置。", "status"),
-        input, action("匯入", () => {
-          try {
-            const items = importYABusFavorites(JSON.parse(input.value));
-            if (!items.length) throw new Error();
-            favorites = mergeFavorites(favorites, items);
-            saveFavorites(localStorage, favorites);
-            showFavorites();
-          } catch {
-            status.textContent = "無法匯入，請確認備份含有路線或站牌。";
-          }
-        }, "primary"), status);
-    }
-
-    loadETAs();
+  function openImport() {
+    const [panel] = section("匯入收藏", home);
+    const input = element("textarea");
+    input.placeholder = "貼上 YABus 收藏備份";
+    input.maxLength = 100_000;
+    input.setAttribute("aria-label", input.placeholder);
+    const status = element("p", "", "status");
+    panel.append(element("p", "目前無法登入同步。若已持有 YABus 收藏備份，可匯入路線與站牌；資料只儲存在此裝置。", "status"),
+      input, action("匯入", () => {
+        try {
+          const items = importYABusFavorites(JSON.parse(input.value));
+          if (!items.length) throw new Error();
+          favorites = mergeFavorites(favorites, items);
+          saveFavorites(localStorage, favorites);
+          showFavorites();
+        } catch {
+          status.textContent = "無法匯入，請確認備份含有路線或站牌。";
+        }
+      }, "primary"), status);
   }
 
   async function nearby(initialCity = "Taipei") {
@@ -316,7 +301,6 @@ export function createBusApp(back) {
     city.value = initialCity;
     const gps = element("p", "正在取得定位…", "status");
     const results = element("div", null, "stack");
-    const refresh = action("↻ 更新定位", () => { haptic("retry"); load(); }, "compact");
     const map = action("地圖", () => {
       const { data, source } = nearbyResults;
       const [lat, lon] = position;
@@ -332,16 +316,14 @@ export function createBusApp(back) {
         }
       } });
     }, "compact");
-    const controls = element("div", null, "row");
-    controls.append(refresh, map);
-    stack.append(city, gps, controls, results);
+    stack.append(city, gps, map, results);
     city.addEventListener("change", load);
-    let request = 0, position, nearbyResults;
+    let request = 0, position, nearbyResults, polling, entries = [];
     async function load() {
       const token = ++request;
-      refresh.disabled = true;
       city.disabled = true;
       map.disabled = true;
+      entries = [];
       gps.textContent = "正在取得定位…";
       showSource(null);
       results.replaceChildren();
@@ -358,15 +340,23 @@ export function createBusApp(back) {
         position = [sample.latitude, sample.longitude];
         nearbyResults = result;
         map.disabled = false;
-        const entries = result.data.map(stop => ({ stop, eta: element("strong", "…", "stop-eta") }));
+        entries = result.data.map(stop => ({ stop, eta: element("strong", "…", "stop-eta") }));
         results.replaceChildren(...(entries.length ?
           entries.map(({ stop, eta }) => stopButton(stop, () => nearby(city.value), eta)) :
           [element("p", "此縣市 500 公尺內沒有站牌。", "status")]));
-        loadStopETAs(entries, () => isCurrent(screen) && token === request, result.source);
+        if (polling) polling.refresh();
+        else if (entries.length) {
+          polling = pollETAs(signal => {
+            const currentRequest = request;
+            if (entries.length) return loadStopETAs(entries, signal,
+              () => isCurrent(screen) && currentRequest === request, nearbyResults.source);
+          });
+          onScreenExit(polling.stop);
+        }
       } catch (error) {
         if (isCurrent(screen) && token === request) results.replaceChildren(element("p", error.message, "status"));
       } finally {
-        if (isCurrent(screen) && token === request) refresh.disabled = city.disabled = false;
+        if (isCurrent(screen) && token === request) city.disabled = false;
       }
     }
     load();

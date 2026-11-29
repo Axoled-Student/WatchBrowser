@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import worker from "./worker.mjs";
+import { pollETAs } from "./public/apps/eta-poll.js";
 import { findStopETA, formatETA, importYABusFavorites, readFavorites, saveFavorites } from "./public/apps/favorites.js";
 
 const get = (path, env = {}) => worker.fetch(new Request(`https://watch.test${path}`), env);
@@ -68,6 +69,7 @@ test("proxy preserves the real API's Chinese labels and matches stops and realti
       const [url, options] = upstream.mock.calls[index].arguments;
       assert.equal(url, `https://bus.avianjay.sbs${endpoint}`);
       assert.equal(options.redirect, "manual");
+      if (request.endsWith("/realtime")) assert.equal(options.cf.cacheTtlByStatus["200"], 5);
     }
   } finally { upstream.mock.restore(); }
 });
@@ -136,6 +138,51 @@ test("ETA cards show compact minutes and keep arrival statuses readable", () => 
   assert.equal(formatETA({ eta: null, message: "尚未發車" }), "尚未發車");
   assert.equal(formatETA({ eta: null, message: "19:00" }), "19:00");
   assert.equal(formatETA(undefined), "—");
+});
+
+test("ETAs poll immediately and every five seconds without overlap, pausing when hidden or exited", async () => {
+  const visibility = new EventTarget();
+  visibility.hidden = false;
+  let tick, complete;
+  const clock = {
+    setInterval(callback, delay) {
+      assert.equal(delay, 5_000);
+      tick = callback;
+      return 1;
+    },
+    clearInterval() { tick = undefined; }
+  };
+  const requests = [];
+  const poll = pollETAs(signal => new Promise(resolve => {
+    requests.push(signal);
+    complete = resolve;
+  }), visibility, clock);
+  assert.equal(requests.length, 1);
+  await tick();
+  assert.equal(requests.length, 1);
+  complete();
+  await Promise.resolve();
+  const next = tick();
+  assert.equal(requests.length, 2);
+  visibility.hidden = true;
+  visibility.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(tick, undefined);
+  assert.equal(requests[1].aborted, true);
+  await poll.refresh();
+  assert.equal(requests.length, 2);
+  complete();
+  await next;
+  visibility.hidden = false;
+  visibility.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(requests.length, 3);
+  poll.stop();
+  assert.equal(tick, undefined);
+  assert.equal(requests[2].aborted, true);
+  complete();
+  await Promise.resolve();
+  visibility.dispatchEvent(new Event("visibilitychange"));
+  await poll.refresh();
+  assert.equal(requests.length, 3);
 });
 
 test("imports YABus v2 groups locally without duplicating route and boarding favorites", () => {

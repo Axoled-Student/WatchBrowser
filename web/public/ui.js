@@ -46,9 +46,10 @@ export function haptic(type) {
 }
 
 export const isCurrent = screen => view === screen;
+export function onScreenExit(cleanup) { screenCleanup = cleanup; }
 export function onCrown(handler, cleanup) {
   crownHandler = handler;
-  screenCleanup = cleanup;
+  onScreenExit(cleanup);
 }
 export function handleCrown(delta) {
   if (!crownHandler) return false;

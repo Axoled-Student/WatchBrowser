@@ -24,11 +24,11 @@ Based on the public transit flows and response contracts in [Yet Another Bus App
 
 The Worker proxies transit GET requests to Yet Another Bus App's default API, `https://bus.avianjay.sbs`; `https://busapp.avianjay.sbs` is its web front end. Set `UPSTREAM_BASE` in `web/wrangler.jsonc` and redeploy to use a compatible server. Live API data is labeled **即時**; fallback fixtures are labeled **示範**. Add `?demo=1` to use fixtures, or set `DATA_MODE` to `auto`, `mock`, or `live`. Nearby sends coordinates and the selected city to the Worker; its response is not cached. Maps use shared non-personal city snapshots, filtered to buses within roughly 1 km before returning them to the watch.
 
-**我的收藏** shows arrival estimates for saved stops, including the one-time seed for **臺中高工(高工路)**: 綠3 toward 臺中市議會 and 73 toward 統聯轉運站. Remove either with its star button; it will not be seeded again on that installation.
+**我的收藏** shows arrival estimates for saved stops, including the one-time seed for **臺中高工(高工路)**: 綠3 toward 臺中市議會 and 73 toward 統聯轉運站. Remove either with its star button; it will not be seeded again on that installation. Favorites, route details, and nearby stops refresh arrival times every five seconds while visible.
 
 ### YABus account and backups
 
-Automatic account sync is not connected. The YABus OAuth server accepts its official web app's callback but rejected the WatchBrowser URL with `Invalid web redirect URI.`; the native callback also belongs to YABus. WatchBrowser does not request or store account credentials. If you already have the v2 YABus favorites sync document or its JSON payload, **我的收藏 → 備份匯入** can merge route and boarding-stop favorites into local storage without sending the backup anywhere. This is a one-way import, not an account login or an export tool; group labels, station-only favorites and settings are not imported.
+Automatic account sync is not connected. The YABus OAuth server accepts its official web app's callback but rejected the WatchBrowser URL with `Invalid web redirect URI.`; the native callback also belongs to YABus. WatchBrowser does not request or store account credentials. If you already have the v2 YABus favorites sync document or its JSON payload, **公車 → 備份匯入** can merge route and boarding-stop favorites into local storage without sending the backup anywhere. This is a one-way import, not an account login or an export tool; group labels, station-only favorites and settings are not imported.
 
 ## Adding an app
 

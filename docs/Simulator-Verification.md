@@ -17,7 +17,16 @@ Screenshots are 410 × 502. The redesigned launcher and transit screens use larg
 
 Both seeded favorites use **臺中高工(高工路)**: 綠3 toward **臺中市議會** (`TXG4030`, path `0`, stop `21815`) and 73 toward **統聯轉運站** (`TXG73`, path `1`, stop `21938`). The favorites screenshot shows live snapshots of **11分** and **20分**. Favorites, route details, and nearby route cards show arrival times in large type to the right of the route number, with the direction and stop below. The live/demo badge remains in the header.
 
-The YABus OAuth server rejected the WatchBrowser redirect with `Invalid web redirect URI.`; the official web redirect reached the Discord authorization step without credentials. Account sync was not enabled. **我的收藏 → 備份匯入** instead imports route and boarding-stop favorites from a v2 JSON backup into local storage. Automated tests exercise this schema and the map endpoints.
+The YABus OAuth server rejected the WatchBrowser redirect with `Invalid web redirect URI.`; the official web redirect reached the Discord authorization step without credentials. Account sync was not enabled. **公車 → 備份匯入** instead imports route and boarding-stop favorites from a v2 JSON backup into local storage. Automated tests exercise this schema and the map endpoints.
+
+The original Ultra/watchOS 26.5 simulator showed [備份匯入 at the bottom of 公車](screenshots/15-bus-home.png) and [我的收藏 without either manual button](screenshots/16-favorites-auto-refresh.png). With the favorites screen left open and no taps, the deployed Worker's live tail recorded these arrivals requests (UTC):
+
+| Route | First request | Next request | Third request |
+| --- | --- | --- | --- |
+| 綠3 (`TXG4030`) | 11:58:26.801 | 11:58:31.806 | 11:58:36.810 |
+| 73 (`TXG73`) | 11:58:26.816 | 11:58:31.789 | 11:58:36.811 |
+
+All six returned HTTP 502 while the upstream returned HTTP 530; the cards correctly showed **無到站資料**. This verifies the request cadence, not changing live ETA values. The earlier screenshots above retain their live snapshots. Route details and nearby use the same five-second poller; the automated test covers visibility pause, no overlap, and cleanup.
 
 Search, arrival statuses, and nearby results displayed **即時**. After allowing location access and running `xcrun simctl location <udid> set 25.0478,121.5170`, Nearby showed the Taipei coordinates and live stops; diagnostics showed **模擬資料：否** (`mock: false`). Motion and battery still use simulator fixtures. The app-owned UI is Traditional Chinese; the native system keyboard controls follow the watch's language settings.
 
