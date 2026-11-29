@@ -1,23 +1,30 @@
 const DEFAULT_UPSTREAM_BASE = "https://bus.avianjay.sbs";
 const CITIES = ["Taipei", "NewTaipei", "Taoyuan", "Taichung", "Tainan", "Kaohsiung"];
 const fixtureRoutes = [
-  { routeid: "DEMO307", route_name: "307", city_code: "TPE", path_name_en: "Banqiao ↔ Taipei" },
-  { routeid: "DEMO260", route_name: "260", city_code: "TPE", path_name_en: "Taipei ↔ Yangmingshan" },
-  { routeid: "DEMO262", route_name: "262", city_code: "TPE", path_name_en: "Taipei ↔ Zhonghe" },
-  { routeid: "DEMO1815", route_name: "1815", city_code: "TPE", path_name_en: "Taipei ↔ Jinshan" }
+  { routeid: "DEMO307", route_name: "307", city_code: "TPE", path_name: "板橋 ↔ 臺北", path_name_en: "Banqiao ↔ Taipei" },
+  { routeid: "DEMO260", route_name: "260", city_code: "TPE", path_name: "臺北 ↔ 陽明山", path_name_en: "Taipei ↔ Yangmingshan" },
+  { routeid: "DEMO262", route_name: "262", city_code: "TPE", path_name: "臺北 ↔ 中和", path_name_en: "Taipei ↔ Zhonghe" },
+  { routeid: "DEMO1815", route_name: "1815", city_code: "TPE", path_name: "臺北 ↔ 金山", path_name_en: "Taipei ↔ Jinshan" }
 ];
 const stopNames = ["Taipei Main Station", "Zhongshan Market", "MRT Shandao Temple", "Huashan Creative Park",
   "Jinan Road", "MRT Zhongxiao Xinsheng", "Zhongxiao Elementary School", "MRT Zhongxiao Fuxing",
   "Dunhua South Road", "Taipei City Hall"];
+const stopNamesZh = ["臺北車站", "中山市場", "捷運善導寺站", "華山文創園區", "濟南路", "捷運忠孝新生站",
+  "忠孝國小", "捷運忠孝復興站", "敦化南路", "臺北市政府"];
 const fixtures = fixtureRoutes.map((route, offset) => ({
   ...route,
   paths: [0, 1].map(pathid => ({
     pathid,
-    name: route.path_name_en.split(" ↔ ")[pathid === 0 ? 1 : 0],
-    stops: (pathid === 0 ? stopNames : [...stopNames].reverse()).map((stop_name_en, i) => ({
-      stopid: `${route.routeid}-${pathid}-${i}`, stop_name_en, seq: i + 1,
-      lat: 25.0478 + (offset + i) * 0.001, lon: 121.517 + i * 0.0005
-    }))
+    name: route.path_name.split(" ↔ ")[pathid === 0 ? 1 : 0],
+    name_en: route.path_name_en.split(" ↔ ")[pathid === 0 ? 1 : 0],
+    stops: stopNames.map((_, i) => {
+      const nameIndex = pathid === 0 ? i : stopNames.length - 1 - i;
+      return {
+        stopid: `${route.routeid}-${pathid}-${i}`,
+        stop_name: stopNamesZh[nameIndex], stop_name_en: stopNames[nameIndex], seq: i + 1,
+        lat: 25.0478 + (offset + i) * 0.001, lon: 121.517 + i * 0.0005
+      };
+    })
   }))
 }));
 
@@ -49,7 +56,8 @@ function parse(url) {
 function demo(spec) {
   if (spec.type === "routes") {
     const term = spec.term.toLowerCase();
-    return fixtureRoutes.filter(row => `${row.route_name} ${row.path_name_en} ${row.routeid}`.toLowerCase().includes(term));
+    return fixtureRoutes.filter(row =>
+      `${row.route_name} ${row.path_name} ${row.path_name_en} ${row.routeid}`.toLowerCase().includes(term));
   }
   if (spec.type === "nearby") {
     if (spec.city !== "Taipei") return [];
@@ -74,33 +82,38 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
-    if (request.method !== "GET") return result({ error: "Use GET." }, 405);
+    if (request.method !== "GET") return result({ error: "請使用 GET 方法。" }, 405);
     const spec = parse(url);
-    if (!spec) return result({ error: "Unknown API request or invalid parameters." }, 400);
+    if (!spec) return result({ error: "查詢項目或參數不正確。" }, 400);
 
     // Fallback only for temporary failures, not for legitimate no-results responses.
     const forceMock = env.DATA_MODE === "mock" || url.searchParams.get("demo") === "1" || spec.id?.startsWith("DEMO");
     if (!forceMock) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
       try {
         const upstreamBase = (env.UPSTREAM_BASE?.trim() || DEFAULT_UPSTREAM_BASE).replace(/\/+$/, "");
         const response = await fetch(upstreamBase + spec.path, {
           headers: { Accept: "application/json" },
-          redirect: "error",
-          signal: AbortSignal.timeout(3500),
+          redirect: "manual",
+          signal: controller.signal,
           ...(spec.ttl ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200": spec.ttl, "201-599": 0 } } } : {})
         });
         if (response.ok) {
           const data = await response.json();
           if ((spec.id ? Array.isArray(data?.paths) : Array.isArray(data))) return result({ source: "live", data });
         }
-        if (response.status === 404) return result({ error: "Transit item not found." }, 404);
-        if (env.DATA_MODE === "live") return result({ error: "Live transit is unavailable." }, 502);
-      } catch {
-        if (env.DATA_MODE === "live") return result({ error: "Live transit is unavailable." }, 502);
+        if (response.status === 404) return result({ error: "找不到公車資料。" }, 404);
+        console.warn("Transit upstream response unavailable", { endpoint: spec.type, status: response.status });
+      } catch (error) {
+        console.warn("Transit upstream request failed", { endpoint: spec.type, error: error.name });
+      } finally {
+        clearTimeout(timeout);
       }
+      if (env.DATA_MODE === "live") return result({ error: "暫時無法取得即時公車資料。" }, 502);
     }
     const data = demo(spec);
-    return data === null ? result({ error: "Live transit is unavailable for this route." }, 502) :
+    return data === null ? result({ error: "暫時無法取得這條路線的即時資料。" }, 502) :
       result({ source: "mock", data });
   }
 };

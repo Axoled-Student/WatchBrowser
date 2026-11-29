@@ -1,6 +1,10 @@
-# Simulator verification
+# Simulator and live API verification
 
-The Apple Watch Ultra 2 (49 mm) simulator running watchOS 27.0 opened the deployed app at `https://applewatch.598787.xyz`. Screenshots are 410 × 502. The system clock can overlay web content during scrolling even though the container has no browser chrome.
+The current launcher targets the **original Apple Watch Ultra (49 mm)** simulator running **watchOS 26.5**. The deployed Worker was checked separately: route search, route stops, realtime, and nearby all returned `source: "live"`. One sample for `307莒光往撫遠街` was `港尾` at 50 seconds; Taipei nearby returned `臺北車站(鄭州)`. Arrival times are snapshots, not predictions for later use.
+
+## Earlier simulator run
+
+The screenshots and logs below are from the earlier Apple Watch Ultra 2 (49 mm) run on watchOS 27.0, before the Traditional Chinese launcher. They are not evidence of the current launcher or of a physical Ultra. Screenshots are 410 × 502. The system clock can overlay web content during scrolling even though the container has no browser chrome.
 
 | Flow | Evidence |
 | --- | --- |
