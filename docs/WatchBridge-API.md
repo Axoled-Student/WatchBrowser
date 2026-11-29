@@ -12,7 +12,7 @@
 
 `version` is `1`; `hapticTypes` is the read-only array of accepted types. HealthKit is optional and not implemented.
 
-The simulator returns deterministic sensor values from a compile-time fallback, including a Taipei Main Station GPS fix. Simulator location set with `simctl` does not override this fixture.
+Simulator location comes from CoreLocation (`mock: false`), including coordinates set with `simctl location`. If permission is denied or there is no fix after four seconds, it returns a Taipei Main Station fixture (`mock: true`). Motion and battery still return deterministic simulator fixtures.
 
 ## Events
 

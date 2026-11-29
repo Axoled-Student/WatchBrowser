@@ -10,7 +10,7 @@ The Apple Watch Ultra 2 (49 mm) simulator running watchOS 27.0 opened the deploy
 | Request nearby stops using simulator GPS | [Nearby stops](screenshots/06-nearby.png) |
 | Inspect the native bridge replies | [Motion](screenshots/07-bridge-motion.png) · [Battery](screenshots/08-bridge-battery.png) · [GPS](screenshots/09-bridge-gps.png) |
 
-ETA data was labeled **DEMO** because the upstream API returned HTTP 502. Simulated GPS used Taipei coordinates (25.0478, 121.5170); simulator sensor payloads are marked `mock`. These checks do not verify live transit data or physical sensors and haptic output.
+After the Worker redeploy, the upstream API returned HTTP 530 and the Nearby screen showed the **DEMO** badge without a demo query parameter. The GPS and Nearby screenshots were refreshed after running `xcrun simctl location <udid> set 25.0478,121.5170`: Bridge Diagnostics showed the Taipei coordinates with `mock: false` and Nearby showed the same coordinates and demo stops. Motion and battery still use simulator fixtures. These checks do not verify live transit data or physical sensors and haptic output.
 
 Selected messages from the simulator unified log, subsystem `xyz.598787.watchbrowser` (watch local time):
 

@@ -14,9 +14,9 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     func start() {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
-        #if !targetEnvironment(simulator)
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        #if !targetEnvironment(simulator)
         if motion.isDeviceMotionAvailable { motion.startDeviceMotionUpdates() }
         if CMAltimeter.isRelativeAltitudeAvailable() {
             altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
@@ -30,26 +30,24 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
         motion.stopDeviceMotionUpdates()
         altimeter.stopRelativeAltitudeUpdates()
         altitude = nil
-        #if !targetEnvironment(simulator)
         finishLocation(nil, "Location request cancelled.")
-        #endif
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
     }
 
     func readLocation(_ reply: @escaping WatchBridgeReply) {
-        #if targetEnvironment(simulator)
-        reply(["latitude": 25.0478, "longitude": 121.5170, "altitude": 10,
-               "heading": 90, "accuracy": 5, "mock": true], nil)
-        #else
         guard locationReply == nil else { return reply(nil, "A location request is already running.") }
+        #if targetEnvironment(simulator)
+        let timeout: Duration = .seconds(4)
+        #else
+        let timeout: Duration = .seconds(30)
+        #endif
         locationReply = reply
         locationTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(30))
+            try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
-            self?.finishLocation(nil, "Location timed out.")
+            self?.locationUnavailable("Location timed out.")
         }
         requestAuthorizedLocation()
-        #endif
     }
 
     private func requestAuthorizedLocation() {
@@ -59,7 +57,7 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
         case .authorizedAlways, .authorizedWhenInUse:
             if CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
             location.startUpdatingLocation()
-        default: finishLocation(nil, "Location permission is unavailable.")
+        default: locationUnavailable("Location permission is unavailable.")
         }
     }
 
@@ -84,18 +82,35 @@ final class WatchSensors: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if (error as? CLError)?.code != .locationUnknown { finishLocation(nil, error.localizedDescription) }
+        let code = (error as? CLError)?.code
+        if code == .denied {
+            return locationUnavailable("Location permission is unavailable.")
+        }
+        #if !targetEnvironment(simulator)
+        if code != .locationUnknown {
+            finishLocation(nil, error.localizedDescription)
+        }
+        #endif
+    }
+
+    private func locationUnavailable(_ error: String) {
+        #if targetEnvironment(simulator)
+        finishLocation(["latitude": 25.0478, "longitude": 121.5170, "altitude": 10,
+                        "heading": 90, "accuracy": 5, "mock": true], nil)
+        #else
+        finishLocation(nil, error)
+        #endif
     }
 
     private func finishLocation(_ value: [String: Any]?, _ error: String?) {
+        guard let reply = locationReply else { return }
+        locationReply = nil
         locationTimeout?.cancel()
         locationTimeout = nil
         location.stopUpdatingLocation()
         location.stopUpdatingHeading()
         heading = nil
-        let reply = locationReply
-        locationReply = nil
-        reply?(value, error)
+        reply(value, error)
     }
 
     func readMotion() -> [String: Any] {
