@@ -157,7 +157,7 @@ struct TransitMapScreen: View {
 
     private var caption: (String, String)? {
         if let selected, let bus = data.buses.first(where: { Self.busTag + $0.id == selected }) {
-            return (bus.name.isEmpty ? "公車" : bus.name, bus.near && !bus.detail.isEmpty ? "\(bus.detail) · 最近" : bus.detail)
+            return (bus.name.isEmpty ? "公車" : bus.name, bus.detail)
         }
         if let selected, let stop = data.stops.first(where: { $0.id == selected }), !stop.name.isEmpty {
             return (stop.name, "")

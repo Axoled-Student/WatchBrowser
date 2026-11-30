@@ -284,19 +284,30 @@ export function createBusApp(back) {
       const results = await Promise.all(paths.map(async item => {
         const id = encodeURIComponent(item.routeid);
         const cached = fixed.get(item) ?? {};
-        const [geometry, list, live] = await Promise.allSettled([
+        const [geometry, list, live, times] = await Promise.allSettled([
           cached.curve ?? api(`routes/${id}/paths/${encodeURIComponent(item.pathid)}/points`).then(r => routeGeometry(r.data)),
           cached.stops ?? api(`routes/${id}/stops`).then(r => r.data.paths
             .find(path => String(path.pathid) === String(item.pathid))?.stops ?? []),
-          api(`routes/${id}/realtime/buses`)
+          api(`routes/${id}/realtime/buses`),
+          api(`routes/${id}/realtime`)
         ]);
         fixed.set(item, { curve: geometry.value, stops: list.value });
         const wanted = new Set(stops.filter(stop => stop.routeid === item.routeid &&
           String(stop.pathid) === String(item.pathid)).map(stop => String(stop.stopid)));
+        const plate = value => String(value ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        const arrivals = new Map();
+        for (const stop of stops) {
+          if (!wanted.has(String(stop.stopid))) continue;
+          for (const eta of findStopETA(times.value?.data, stop)?.etas ?? []) {
+            const key = plate(eta?.plate);
+            if (key && Number.isFinite(eta.eta) && eta.eta >= 0 && !(arrivals.get(key) <= eta.eta)) arrivals.set(key, eta.eta);
+          }
+        }
         return { curve: geometry.value ?? [], source: live.value?.source,
           stops: (list.value ?? []).filter(stop => wanted.has(String(stop.stopid))),
           buses: (live.value?.data ?? []).filter(bus => bus && String(bus.pathid ?? bus.direction) === String(item.pathid))
-            .map(bus => ({ ...bus, route_name: item.route_name, path_name: item.path_name })) };
+            .map(bus => ({ ...bus, route_name: item.route_name, path_name: item.path_name,
+              arrival: arrivals.get(plate(bus.plate ?? bus.plate_numb ?? bus.PlateNumb ?? bus.id)) })) };
       }));
       return { curves: results.map(item => item.curve).filter(curve => curve.length),
         stops: results.flatMap(item => item.stops), buses: results.flatMap(item => item.buses),

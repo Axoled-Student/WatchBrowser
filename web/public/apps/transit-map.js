@@ -50,18 +50,22 @@ const busName = bus => String(bus?.plate ?? bus?.plate_numb ?? bus?.PlateNumb ??
 const busDetail = bus => [bus?.route_name ?? bus?.routeid, bus?.path_name && `往 ${bus.path_name}`,
   Number.isFinite(Number(bus?.speed)) && `${Math.round(Number(bus.speed))} km/h`].filter(Boolean).join(" · ");
 const curvesOf = data => data.curves ?? (data.curve?.length ? [data.curve] : []);
-// Index of the bus closest to `origin`, or -1.
+// Index of the bus to highlight and its label: the soonest arrival when known, else the closest to `origin`.
 function nearestBus(buses, origin) {
-  if (!origin) return -1;
-  const aspect = Math.cos(origin[0] * Math.PI / 180);
   let best = -1, least = Infinity;
+  buses.forEach((bus, index) => {
+    if (Number.isFinite(bus?.arrival) && bus.arrival < least) { least = bus.arrival; best = index; }
+  });
+  if (best >= 0) return [best, least < 60 ? "即將到站" : `最快到站 ${Math.ceil(least / 60)}分`];
+  if (!origin) return [-1, ""];
+  const aspect = Math.cos(origin[0] * Math.PI / 180);
   buses.forEach((bus, index) => {
     const point = coordinate(bus);
     if (!point) return;
     const distance = Math.hypot(point[0] - origin[0], (point[1] - origin[1]) * aspect);
     if (distance < least) { least = distance; best = index; }
   });
-  return best;
+  return [best, "最近"];
 }
 const stopName = stop => String(stop?.name ?? stop?.stop_name ?? stop?.StopName ?? "");
 
@@ -78,13 +82,13 @@ async function openNativeMap({ title, origin, user, stops, load }) {
     try {
       const data = await load();
       const curves = curvesOf(data);
-      const near = nearestBus(data.buses, user);
+      const [near, label] = nearestBus(data.buses, user);
       if (open) await bridge.map({ title, route: curves[0] ?? [], routes: curves,
         showsUser: Boolean(origin ?? user), origin: origin ?? null,
         stops: (data.stops ?? stops).map(place(stopName)).filter(Boolean),
         buses: data.buses.map((bus, index) => {
           const item = place(busName)(bus);
-          return item && { ...item, detail: busDetail(bus), near: index === near };
+          return item && { ...item, detail: [busDetail(bus), index === near && label].filter(Boolean).join(" · "), near: index === near };
         }).filter(Boolean) });
     } finally { busy = false; }
   };
@@ -159,7 +163,7 @@ function openWebMap({ title, back, origin = null, user, stops, load }) {
       curves = curvesOf(data);
       points = (data.stops ?? stops).map(coordinate).filter(Boolean);
       buses = data.buses.map(coordinate).filter(Boolean);
-      near = user ? coordinate(data.buses[nearestBus(data.buses, user)]) : null;
+      near = coordinate(data.buses[nearestBus(data.buses, user)[0]]);
       showSource(data.source);
       status.textContent = data.notice ?? (data.source === "mock" ? "示範地圖" :
         buses.length ? "● 站牌　◆ 公車" : "目前沒有公車位置。");
