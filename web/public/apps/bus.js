@@ -251,15 +251,23 @@ export function createBusApp(back) {
     function renderDirectionSelector(paths) {
       if (paths.length <= 2) {
         const tabs = element("div", null, "dir-tabs");
+        tabs.setAttribute("role", "group");
+        tabs.setAttribute("aria-label", "行駛方向");
         const buttons = paths.map((path, idx) => {
           const text = path.name && path.name !== "Unknown" ? `往 ${path.name}` : `方向 ${idx + 1}`;
+          const active = String(path.pathid) === selectedPathId;
           const btn = action(text, () => {
             if (selectedPathId === String(path.pathid)) return;
             selectedPathId = String(path.pathid);
             haptic("click");
-            for (const item of buttons) item.el.classList.toggle("active", item.id === selectedPathId);
+            for (const item of buttons) {
+              const isSelected = item.id === selectedPathId;
+              item.el.classList.toggle("active", isSelected);
+              item.el.setAttribute("aria-pressed", String(isSelected));
+            }
             renderStops();
-          }, String(path.pathid) === selectedPathId ? "dir-tab active" : "dir-tab");
+          }, active ? "dir-tab active" : "dir-tab");
+          btn.setAttribute("aria-pressed", String(active));
           btn.title = text;
           return { id: String(path.pathid), el: btn };
         });
