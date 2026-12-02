@@ -19,7 +19,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: hidden; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip; }
 
 body[data-watch]::before {
   content: "";
