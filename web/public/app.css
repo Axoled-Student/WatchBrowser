@@ -259,17 +259,17 @@ button.pill-btn.active .ico { color: var(--star); }
   border-radius: 15px;
   font-size: 13px;
   font-weight: 800;
-  line-height: 1.1;
+  line-height: 1.12;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  word-break: keep-all;
+  overflow-wrap: anywhere;
   overflow: hidden;
   background: var(--surface-highest);
   color: var(--muted);
   transition: background-color 0.2s ease, color 0.2s ease;
 }
-.eta-badge[data-tier="arriving"] { background: #8b1a1a; color: #ffffff; }
-.eta-badge[data-tier="soon"] { background: #e53935; color: #ffffff; }
+.eta-badge[data-tier="arriving"] { background: #8b1a1a; color: #ffffff; font-size: 11.5px; }
+.eta-badge[data-tier="soon"] { background: #e53935; color: #ffffff; font-size: 11.5px; }
 .eta-badge[data-tier="urgent"] { background: #f57c00; color: #ffffff; }
 .eta-badge[data-tier="normal"] { background: #16383d; color: #beecef; }
 .eta-badge[data-tier="scheduled"] { background: #163238; color: #9ad9e4; font-size: 12px; }
