@@ -1,10 +1,10 @@
-import { action, bridge, element, handleCrown, haptic, section } from "./ui.js";
+import { action, bridge, element, handleCrown, haptic, icon, section } from "./ui.js";
 import { createBusApp } from "./apps/bus.js";
 import { openDiagnostics } from "./apps/diagnostics.js";
 
 const apps = [
-  { name: "公車", icon: "▣", theme: "公車", open: createBusApp(launcher) },
-  { name: "感測器診斷", icon: "⌁", theme: "診斷", open: () => openDiagnostics(launcher) }
+  { name: "公車", sub: "即時到站 · 收藏", icon: "bus", theme: "公車", open: createBusApp(launcher) },
+  { name: "感測器診斷", sub: "定位 · 動作", icon: "diag", theme: "診斷", open: () => openDiagnostics(launcher) }
 ];
 if (bridge) document.body.dataset.watch = "";
 
@@ -12,13 +12,13 @@ function launcher() {
   delete document.body.dataset.app;
   const [stack] = section("應用程式");
   for (const app of apps) {
-    const button = action(null, () => { haptic("click"); document.body.dataset.app = app.theme; app.open(); }, "app-tile");
+    const button = action(null, () => { haptic("click"); document.body.dataset.app = app.theme; app.open(); }, "feature-card app-tile");
     button.dataset.app = app.theme;
-    const icon = element("span", app.icon, "app-icon");
-    icon.setAttribute("aria-hidden", "true");
-    const arrow = element("span", "›");
-    arrow.setAttribute("aria-hidden", "true");
-    button.append(icon, element("strong", app.name), arrow);
+    const badge = element("span", null, "feature-icon");
+    badge.append(icon(app.icon));
+    const body = element("span", null, "feature-body");
+    body.append(element("strong", app.name, "feature-title"), element("span", app.sub, "feature-sub"));
+    button.append(badge, body, icon("chevron", "ico ico-chevron"));
     stack.append(button);
   }
 }

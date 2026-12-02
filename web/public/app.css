@@ -1,77 +1,546 @@
 :root {
   color-scheme: dark;
-  font: 20px/1.25 -apple-system, BlinkMacSystemFont, sans-serif;
-  background: #101214;
-  color: #f8f9f9;
-  --ink: #f8f9f9;
-  --muted: #b8c1c8;
-  --panel: #242932;
-  --accent: #a8f0c6;
+  font: 15px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "PingFang TC", sans-serif;
+  background: #000000;
+  color: #edf4f6;
+  --bg: #000000;
+  --surface: #11181b;
+  --surface-high: #192328;
+  --surface-highest: #233036;
+  --outline: #223036;
+  --ink: #edf4f6;
+  --muted: #8ea3ab;
+  --primary: #6ad4eb;
+  --on-primary: #003640;
+  --primary-container: #16383d;
+  --on-primary-container: #beecef;
+  --star: #ffcf56;
+  --accent: #6ad4eb;
 }
-* { box-sizing: border-box; }
-body { margin: 0; }
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: hidden; }
+
 body[data-watch]::before {
-  content: ""; position: fixed; inset: 0 0 auto; height: 52px;
-  background: #101214; z-index: 2; pointer-events: none;
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 44px;
+  background: linear-gradient(to bottom, #000000 68%, rgba(0, 0, 0, 0));
+  z-index: 5;
+  pointer-events: none;
 }
+
 main {
-  max-width: 29rem;
+  max-width: 26rem;
   margin: 0 auto;
   min-height: 100dvh;
-  padding: max(52px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: max(14px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
 }
-body[data-app="診斷"] { --accent: #b9d3ff; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
-h1 { flex: 1; min-width: 0; font-size: 28px; line-height: 1.15; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-h2 { font-size: 20px; margin: 10px 0 4px; color: var(--muted); }
+body[data-watch] main {
+  padding-top: max(42px, env(safe-area-inset-top));
+}
+
+body[data-app="診斷"] {
+  --primary: #93c5fd;
+  --primary-container: #172b45;
+  --on-primary-container: #cfe4ff;
+  --accent: #93c5fd;
+}
+
+/* Header */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.back-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--surface-high);
+  border: 1px solid var(--outline);
+  color: var(--ink);
+}
+.back-btn:active { background: var(--surface-highest); }
+.back-btn[hidden] { display: none; }
+
+h1 {
+  flex: 1;
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 760;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+h2 { font-size: 14px; font-weight: 650; margin: 8px 0 4px; color: var(--muted); }
 p { margin: 4px 0; }
-.badge { flex: none; padding: 3px 5px; border-radius: 7px; color: #101214; background: var(--accent); font-size: 14px; font-weight: 800; }
-.badge.demo { background: #ffd796; }
-.stack { display: grid; gap: 7px; }
-.row { display: flex; gap: 6px; }
-.row > * { flex: 1; min-width: 0; }
-button, input, select, textarea {
-  min-height: 44px; padding: 8px 10px; border: 0; border-radius: 13px;
-  background: var(--panel); color: var(--ink); font: inherit;
+
+.badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--on-primary-container);
+  background: var(--primary-container);
+  border: 1px solid rgba(106, 212, 235, 0.28);
+  font-size: 11px;
+  font-weight: 700;
 }
-button { text-align: left; font-weight: 680; cursor: pointer; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); }
-button.primary { background: var(--accent); color: #111815; }
-button.compact, select { font-size: 17px; }
-button.app-tile { display: flex; align-items: center; gap: 8px; min-height: 64px; }
-.app-tile strong { flex: 1; font-size: 22px; }
-.app-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #101214; background: var(--accent); }
-.app-tile[data-app="診斷"] { --accent: #b9d3ff; }
-button.line, .line { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
-.label { display: block; font-size: 16px; color: var(--muted); }
-.number { font-size: 22px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
-.primary .number { color: inherit; }
-.stop-card { padding: 10px 12px; background: #242424; border-radius: 16px; overflow-wrap: anywhere; }
-.stop-heading { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(64%); gap: 6px; align-items: baseline; font-size: 26px; line-height: 1.1; }
-.stop-eta { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums; }
-.demo-eta { color: #ffd796; }
-.stop-direction, .stop-distance { display: block; margin-top: 3px; color: var(--muted); font-size: 17px; }
-.stop-name { display: block; margin-top: 3px; font-weight: 750; }
-.stop-actions { position: relative; padding: 0; }
-.stop-open { display: block; width: 100%; border-radius: inherit; padding: 10px 12px; background: transparent; }
-.stop-open .stop-name, .stop-open .stop-distance { padding-right: 36px; }
-.stop-actions .star { position: absolute; right: 0; bottom: 0; width: 44px; padding: 0; text-align: center; background: transparent; }
-.status { font-size: 17px; color: var(--muted); overflow-wrap: anywhere; }
-.controls { margin-bottom: 7px; }
+.badge.demo {
+  background: #3d2f14;
+  color: #ffd796;
+  border-color: rgba(255, 215, 150, 0.3);
+}
+
+/* Icons */
+.ico { width: 19px; height: 19px; display: block; flex: none; }
+.ico-back { width: 18px; height: 18px; }
+.ico-chevron { width: 16px; height: 16px; color: var(--muted); opacity: 0.7; }
+.ico-sm { width: 15px; height: 15px; }
+
+/* Layout primitives */
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.stack > * { min-width: 0; max-width: 100%; }
+.row { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
+.row > * { flex: 1; min-width: 0; }
+
+button, input, select, textarea {
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--outline);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+button {
+  text-align: left;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+button:active { transform: scale(0.985); background: var(--surface-high); }
+button:disabled { opacity: 0.45; cursor: default; transform: none; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+button.primary {
+  background: var(--primary-container);
+  border-color: rgba(106, 212, 235, 0.38);
+  color: var(--on-primary-container);
+}
+button.primary:active { background: #1d4950; }
+button.compact, select { font-size: 14px; min-height: 36px; padding: 6px 10px; border-radius: 13px; }
+button.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 680;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 13px;
+  background: var(--surface);
+}
+button.pill-btn.active {
+  background: var(--primary-container);
+  border-color: rgba(106, 212, 235, 0.38);
+  color: var(--on-primary-container);
+}
+button.pill-btn.active .ico { color: var(--star); }
+
+/* YABus Home & Launcher Feature Cards */
+.feature-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 9px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+}
+.feature-card.featured {
+  background: linear-gradient(135deg, #132d33 0%, #0f1c20 100%);
+  border-color: rgba(106, 212, 235, 0.34);
+}
+.feature-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  flex: none;
+  background: var(--primary-container);
+  color: var(--primary);
+}
+.feature-card[data-app="診斷"] .feature-icon {
+  background: #172b45;
+  color: #93c5fd;
+}
+.feature-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.feature-title {
+  font-size: 15.5px;
+  font-weight: 720;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.feature-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.count-pill {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-high);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 750;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.secondary-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 13px;
+  background: transparent;
+  border: 1px dashed var(--outline);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* YABus Signature Rounded-Square EtaBadge */
+.eta-badge {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 3px;
+  border-radius: 15px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow: hidden;
+  background: var(--surface-highest);
+  color: var(--muted);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.eta-badge[data-tier="arriving"] { background: #8b1a1a; color: #ffffff; }
+.eta-badge[data-tier="soon"] { background: #e53935; color: #ffffff; }
+.eta-badge[data-tier="urgent"] { background: #f57c00; color: #ffffff; }
+.eta-badge[data-tier="normal"] { background: #16383d; color: #beecef; }
+.eta-badge[data-tier="scheduled"] { background: #163238; color: #9ad9e4; font-size: 12px; }
+.eta-badge[data-tier="muted"] { background: #1c2529; color: #8ea3ab; font-size: 11px; font-weight: 700; }
+.eta-badge[data-tier="empty"] { background: #1a2226; color: #677a82; }
+.eta-badge[data-tier="demo"] { background: #3d2f14; color: #ffd796; }
+
+/* YABus Signature Rounded-Square RouteNameBadge */
+.route-badge {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-size: 15px;
+  font-weight: 820;
+  line-height: 1.08;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.route-badge.two-line { font-size: 11.5px; }
+
+/* Search Input Bar */
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid rgba(106, 212, 235, 0.34);
+  color: var(--ink);
+  font-size: 15px;
+}
+.search-bar .ico { color: var(--primary); }
+.search-bar .search-placeholder { color: var(--muted); font-weight: 550; }
+.search-form { display: flex; gap: 5px; width: 100%; min-width: 0; }
+.search-form input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  border-radius: 15px;
+  padding: 7px 10px;
+}
+.search-form button { flex: none; padding: 7px 11px; font-size: 14px; }
+
+/* Route List Row (Search Results & Favorite Routes) */
+.route-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+}
+.route-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.route-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.route-meta {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* YABus Direction Segmented Tabs */
+.dir-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 15px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+}
+.dir-tab {
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dir-tab.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+/* Route Detail Stop List (YABus clean divider list, no repeated route/direction!) */
+.stop-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: #0b1113;
+  border: 1px solid var(--outline);
+  overflow: hidden;
+}
+.stop-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border-bottom: 1px solid #192327;
+}
+.stop-row:last-child { border-bottom: 0; }
+.stop-row .eta-badge { width: 46px; height: 46px; border-radius: 14px; }
+.stop-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stop-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.stop-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.bus-plate {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(106, 212, 235, 0.14);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Favorite & Nearby Stop Cards (YABus Card + ListTile layout) */
+.fav-card {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  overflow: hidden;
+}
+.fav-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px 8px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.fav-open:active { background: var(--surface-high); transform: none; }
+.fav-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fav-heading {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.22;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.fav-route {
+  color: var(--primary);
+  font-weight: 800;
+  margin-right: 5px;
+}
+.fav-meta {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.star-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+}
+.star-btn.starred { color: var(--star); }
+.star-btn:active { background: var(--surface-high); }
+
+.status {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin: 2px 2px;
+}
+.controls { margin-bottom: 0; }
 select { width: 100%; }
-pre { font: inherit; font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.results { margin-top: 7px; }
+pre {
+  font: inherit;
+  font-size: 13.5px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.results { margin-top: 2px; }
+
+/* Transit Map fallback SVG */
 .transit-map {
-  width: 100%; height: clamp(112px, 47vw, 225px); display: block;
-  border: 1px solid #455061; border-radius: 13px; background: #19232d; touch-action: none;
+  width: 100%;
+  height: clamp(112px, 47vw, 225px);
+  display: block;
+  border: 1px solid var(--outline);
+  border-radius: 16px;
+  background: #0d161b;
+  touch-action: none;
 }
 body[data-map]::after { content: ""; display: block; height: 440px; }
 body[data-map] main { position: sticky; top: 0; }
-.map-route { fill: none; stroke: #a8f0c6; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
-.map-stop { fill: #fff; stroke: #19232d; stroke-width: 1; }
-.map-bus { fill: #ffcf71; stroke: #101214; stroke-width: 1; }
+.map-route { fill: none; stroke: #6ad4eb; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.map-stop { fill: #fff; stroke: #0d161b; stroke-width: 1; }
+.map-bus { fill: #ffcf71; stroke: #000; stroke-width: 1; }
 .map-bus.near { fill: #ff6fa5; }
-.map-origin { fill: #8ac5ff; stroke: #fff; stroke-width: 1; }
-body[data-map] .transit-map ~ .status { font-size: 14px; margin: 0; }
+.map-origin { fill: #6ad4eb; stroke: #fff; stroke-width: 1; }
+body[data-map] .transit-map ~ .status { font-size: 12.5px; margin: 0; }
 textarea { width: 100%; min-height: 85px; }
