@@ -45,6 +45,49 @@ export function formatETA(stop) {
   return stop?.message?.trim() || "—";
 }
 
+// Mirrors YABus buildEtaPresentation color tiers for rounded-square ETA badges.
+export function etaTier(stop, source) {
+  if (source === "mock") return "demo";
+  if (Number.isFinite(stop?.eta) && stop.eta >= 0) {
+    if (stop.eta === 0) return "arriving";
+    if (stop.eta < 60) return "soon";
+    if (stop.eta < 180) return "urgent";
+    return "normal";
+  }
+  const msg = stop?.message?.trim() || "";
+  if (!msg) return "empty";
+  if (/^\d{1,2}:\d{2}$/.test(msg)) return "scheduled";
+  return "muted";
+}
+
+// Mirrors YABus RouteNameBadge line-splitting so route numbers fit cleanly inside a square badge.
+const lineSeparators = new Set([" ", "-", "－", "–", "—", "/", "／", "、", "·"]);
+const openingBrackets = new Set(["(", "（", "[", "【", "〔"]);
+const codeChar = /^[0-9A-Za-z]$/;
+
+export function routeBadgeLines(name) {
+  const chars = [...String(name ?? "").trim()];
+  if (!chars.length) return ["?"];
+  if (chars.length <= 4) return [chars.join("")];
+  const mid = chars.length / 2;
+  let firstEnd = null, secondStart = null, best = Infinity;
+  for (let i = 1; i < chars.length; i++) {
+    const prev = chars[i - 1], curr = chars[i];
+    if (lineSeparators.has(prev)) continue;
+    const isSep = lineSeparators.has(curr);
+    if (!isSep && !openingBrackets.has(curr) && codeChar.test(prev) === codeChar.test(curr)) continue;
+    const dist = Math.abs(i - mid);
+    if (dist < best) { best = dist; firstEnd = i; secondStart = isSep ? i + 1 : i; }
+  }
+  if (firstEnd == null) {
+    if (chars.every(c => codeChar.test(c))) return [chars.join("")];
+    firstEnd = secondStart = Math.ceil(chars.length / 2);
+  }
+  const a = chars.slice(0, firstEnd).join("").trim();
+  const b = chars.slice(secondStart).join("").trim();
+  return a && b ? [a, b] : [chars.join("")];
+}
+
 export function importYABusFavorites(document) {
   const payload = document?.payload ?? document;
   if ((document?.schema_version != null && Number(document.schema_version) !== 2) ||

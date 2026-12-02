@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import worker from "./worker.mjs";
 import { pollETAs } from "./public/apps/eta-poll.js";
-import { findStopETA, formatETA, importYABusFavorites, readFavorites, saveFavorites } from "./public/apps/favorites.js";
+import { etaTier, findStopETA, formatETA, importYABusFavorites, readFavorites, routeBadgeLines, saveFavorites } from "./public/apps/favorites.js";
 
 const get = (path, env = {}) => worker.fetch(new Request(`https://watch.test${path}`), env);
 
@@ -138,6 +138,17 @@ test("ETA cards show compact minutes and keep arrival statuses readable", () => 
   assert.equal(formatETA({ eta: null, message: "尚未發車" }), "尚未發車");
   assert.equal(formatETA({ eta: null, message: "19:00" }), "19:00");
   assert.equal(formatETA(undefined), "—");
+  assert.equal(etaTier({ eta: 0 }), "arriving");
+  assert.equal(etaTier({ eta: 45 }), "soon");
+  assert.equal(etaTier({ eta: 120 }), "urgent");
+  assert.equal(etaTier({ eta: 480 }), "normal");
+  assert.equal(etaTier({ eta: null, message: "19:00" }), "scheduled");
+  assert.equal(etaTier({ eta: null, message: "尚未發車" }), "muted");
+  assert.equal(etaTier(undefined), "empty");
+  assert.equal(etaTier({ eta: 60 }, "mock"), "demo");
+  assert.deepEqual(routeBadgeLines("綠3"), ["綠3"]);
+  assert.deepEqual(routeBadgeLines("152區2"), ["152", "區2"]);
+  assert.deepEqual(routeBadgeLines("市民小巴4延"), ["市民小巴", "4延"]);
 });
 
 test("ETAs poll immediately and every five seconds without overlap, pausing when hidden or exited", async () => {

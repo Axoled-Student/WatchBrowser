@@ -1,6 +1,6 @@
-import { action, bridge, element, haptic, isCurrent, onScreenExit, section, showSource } from "../ui.js";
+import { action, bridge, element, haptic, icon, isCurrent, onScreenExit, section, showSource } from "../ui.js";
 import { openTransitMap, routeGeometry } from "./transit-map.js";
-import { findStopETA, formatETA, importYABusFavorites, mergeFavorites, readFavorites, saveFavorites, stopKey } from "./favorites.js";
+import { etaTier, findStopETA, formatETA, importYABusFavorites, mergeFavorites, readFavorites, routeBadgeLines, saveFavorites, stopKey } from "./favorites.js";
 import { pollETAs } from "./eta-poll.js";
 
 const cityNames = { TPE: "臺北市", NWT: "新北市", KEE: "基隆市", TAO: "桃園市", HSZ: "新竹市",
@@ -24,6 +24,58 @@ async function api(name, params = {}, signal) {
   return payload;
 }
 
+function formatDistance(meters) {
+  if (!Number.isFinite(meters)) return "";
+  return meters < 1000 ? `${Math.round(meters)}m` : `${(meters / 1000).toFixed(1)}km`;
+}
+
+function makeRouteBadge(name) {
+  const lines = routeBadgeLines(name);
+  const badge = element("span", null, lines.length > 1 ? "route-badge two-line" : "route-badge");
+  badge.setAttribute("aria-hidden", "true");
+  for (const line of lines) badge.append(element("span", line));
+  return badge;
+}
+
+function makeEtaBadge(text = "…", tier = "empty") {
+  const badge = element("span", text, "eta-badge");
+  badge.dataset.tier = tier;
+  return badge;
+}
+
+function updateEtaBadge(badge, stop, source, fallbackText) {
+  const text = fallbackText ?? formatETA(stop);
+  const tier = fallbackText ? "empty" : etaTier(stop, source);
+  if (badge.textContent !== text) badge.textContent = text;
+  if (badge.dataset.tier !== tier) badge.dataset.tier = tier;
+}
+
+function makeStarButton(starred, onClick) {
+  const btn = action(null, onClick, starred ? "star-btn starred" : "star-btn");
+  btn.setAttribute("aria-label", starred ? "取消收藏站牌" : "收藏站牌");
+  btn.append(icon(starred ? "starFilled" : "star", "ico ico-sm"));
+  return btn;
+}
+
+function setStarState(btn, starred) {
+  btn.classList.toggle("starred", starred);
+  btn.setAttribute("aria-label", starred ? "取消收藏站牌" : "收藏站牌");
+  btn.replaceChildren(icon(starred ? "starFilled" : "star", "ico ico-sm"));
+}
+
+function featureCard({ iconName, title, sub, count, featured, onClick }) {
+  const btn = action(null, onClick, featured ? "feature-card featured" : "feature-card");
+  const icoBox = element("span", null, "feature-icon");
+  icoBox.append(icon(iconName));
+  const body = element("span", null, "feature-body");
+  body.append(element("strong", title, "feature-title"));
+  if (sub) body.append(element("span", sub, "feature-sub"));
+  btn.append(icoBox, body);
+  if (count != null && count > 0) btn.append(element("span", String(count), "count-pill"));
+  btn.append(icon("chevron", "ico ico-chevron"));
+  return btn;
+}
+
 export function createBusApp(back) {
   let favorites = readFavorites(localStorage);
 
@@ -31,30 +83,29 @@ export function createBusApp(back) {
     return route.route_name || route.name || route.routeid;
   }
 
-  function stopCard(card, stop, eta, direction) {
-    const heading = element("span", null, "stop-heading");
-    heading.append(element("strong", routeLabel(stop)), eta);
-    card.append(heading);
-    if (direction && direction !== "Unknown") card.append(element("span", `往 ${direction}`, "stop-direction"));
-    card.append(element("span", stop.stop_name || stop.name || "未命名站牌", "stop-name"));
-    if (Number.isFinite(stop.distance)) card.append(element("span", `${Math.round(stop.distance)} 公尺`, "stop-distance"));
-    return card;
-  }
-
   function home() {
     const [stack] = section("公車", back);
-    stack.append(action("⌕ 查詢路線", () => search("", true), "primary"),
-      action("◎ 附近站牌", () => nearby()), action("★ 我的收藏", showFavorites),
-      action("備份匯入", openImport, "compact"));
+    const importBtn = action(null, openImport, "secondary-link");
+    importBtn.append(icon("upload", "ico ico-sm"), element("span", "匯入 YABus 備份"));
+    stack.append(
+      featureCard({ iconName: "search", title: "查詢路線", sub: "路線與即時到站", featured: true, onClick: () => search("", true) }),
+      featureCard({ iconName: "star", title: "我的收藏", sub: "常用站牌", count: favorites.length, onClick: showFavorites }),
+      featureCard({ iconName: "nearby", title: "附近站牌", sub: "500m 內公車", onClick: () => nearby() }),
+      importBtn
+    );
   }
 
-  function routeButton(route) {
-    const row = action(null, () => { haptic("success"); routeDetails(route); }, "line");
-    const name = element("span");
-    name.append(element("span", routeLabel(route), "number"));
-    const info = [cityName(route.city_code), route.path_name === "Unknown" ? "" : route.path_name].filter(Boolean).join(" · ");
-    if (info) name.append(element("span", info, "label"));
-    row.append(name, element("span", "›"));
+  function routeButton(route, returnTo) {
+    const label = routeLabel(route);
+    const row = action(null, () => { haptic("success"); routeDetails(route, returnTo); }, "route-row");
+    const info = element("span", null, "route-info");
+    const pathText = route.path_name && route.path_name !== "Unknown" ? route.path_name : label;
+    info.append(element("span", pathText, "route-title"));
+    const city = cityName(route.city_code);
+    if (city || pathText !== label) {
+      info.append(element("span", [city, pathText !== label ? label : ""].filter(Boolean).join(" · "), "route-meta"));
+    }
+    row.append(makeRouteBadge(label), info, icon("chevron", "ico ico-chevron"));
     return row;
   }
 
@@ -63,6 +114,7 @@ export function createBusApp(back) {
     const results = element("div", null, "stack results");
     let request = 0;
     let term = initial;
+
     async function load(next) {
       term = next.trim();
       const active = ++request;
@@ -72,30 +124,38 @@ export function createBusApp(back) {
         if (!isCurrent(screen) || active !== request) return;
         showSource(mode);
         const unique = [...new Map(data.map(route => [route.routeid, route])).values()];
-        results.replaceChildren(...(unique.length ? unique.map(routeButton) :
-          [element("p", "找不到符合的路線。", "status")]));
+        results.replaceChildren(...(unique.length
+          ? unique.map(route => routeButton(route, () => search(term)))
+          : [element("p", "找不到符合的路線。", "status")]));
       } catch (error) {
         if (isCurrent(screen) && active === request) results.replaceChildren(element("p", error.message, "status"));
       }
     }
+
     if (bridge) {
-      const searchButton = action(initial || "⌕ 輸入路線", activate, "primary");
+      const searchLabel = element("span", initial || "輸入路線編號…", initial ? "" : "search-placeholder");
+      const searchButton = action(null, activate, "search-bar");
+      searchButton.append(icon("search", "ico ico-sm"), searchLabel);
       stack.append(searchButton);
       async function activate() {
         try {
           const value = await bridge.keyboard({ prompt: "公車路線", initial: term });
           if (value !== null && isCurrent(screen)) {
-            searchButton.textContent = value.trim() || "⌕ 輸入路線";
+            const trimmed = value.trim();
+            searchLabel.textContent = trimmed || "輸入路線編號…";
+            searchLabel.className = trimmed ? "" : "search-placeholder";
             load(value);
           }
-        } catch (error) { if (isCurrent(screen)) results.replaceChildren(element("p", error.message, "status")); }
+        } catch (error) {
+          if (isCurrent(screen)) results.replaceChildren(element("p", error.message, "status"));
+        }
       }
       if (openKeyboard) activate();
     } else {
-      const form = element("form", null, "row");
+      const form = element("form", null, "search-form");
       const input = element("input");
       input.setAttribute("aria-label", "公車路線");
-      input.placeholder = "路線編號";
+      input.placeholder = "輸入路線編號…";
       input.value = initial;
       input.maxLength = 40;
       const submit = element("button", "搜尋", "primary");
@@ -109,17 +169,24 @@ export function createBusApp(back) {
   }
 
   async function routeDetails(route, back = () => search(routeLabel(route))) {
-    const [stack, screen] = section(routeLabel(route), back);
-    const controls = element("div", null, "row controls");
-    const list = element("div", null, "stack");
-    const direction = element("select");
-    direction.setAttribute("aria-label", "行駛方向");
-    direction.disabled = true;
-    const map = action("地圖", () => {
-      const path = stops.data.paths.find(item => String(item.pathid) === direction.value);
+    const label = routeLabel(route);
+    const [stack, screen] = section(label, back);
+    const dirHolder = element("div");
+    const actionBar = element("div", null, "row controls");
+
+    let selectedPathId = route.pathid != null ? String(route.pathid) : null;
+    let stops;
+    let realtime;
+    let entries = [];
+
+    const mapBtn = action(null, () => {
+      const path = stops?.data.paths.find(item => String(item.pathid) === selectedPathId);
       if (!path) return;
-      openTransitMap({ title: "路線地圖", stops: path.stops,
-        back: () => routeDetails({ ...route, pathid: path.pathid }, back), async load() {
+      openTransitMap({
+        title: `${label} 地圖`,
+        stops: path.stops,
+        back: () => routeDetails({ ...route, pathid: path.pathid }, back),
+        async load() {
           const [geometry, live] = await Promise.allSettled([
             api(`routes/${id}/paths/${encodeURIComponent(path.pathid)}/points`),
             api(`routes/${id}/realtime/buses`)
@@ -127,50 +194,103 @@ export function createBusApp(back) {
           if (geometry.status !== "fulfilled" && live.status !== "fulfilled") throw new Error();
           const buses = (live.value?.data ?? []).filter(bus => bus &&
             String(bus.pathid ?? bus.direction) === String(path.pathid))
-            .map(bus => ({ ...bus, route_name: routeLabel(route), path_name: path.name }));
-          return { curve: geometry.value ? routeGeometry(geometry.value.data) : [], buses,
+            .map(bus => ({ ...bus, route_name: label, path_name: path.name }));
+          return {
+            curve: geometry.value ? routeGeometry(geometry.value.data) : [],
+            buses,
             source: geometry.value?.source === "mock" || live.value?.source === "mock" ? "mock" : "live",
             notice: geometry.status === "rejected" ? "無法取得路徑，仍顯示站牌。" :
-              live.status === "rejected" ? "無法取得公車位置。" : undefined };
+              live.status === "rejected" ? "無法取得公車位置。" : undefined
+          };
         }
       });
-    }, "compact");
-    map.disabled = true;
-    controls.append(direction, map);
+    }, "pill-btn");
+    mapBtn.append(icon("map", "ico ico-sm"), element("span", "地圖"));
+    mapBtn.disabled = true;
+
     const routeKey = `route:${route.routeid}`;
-    const favorite = action("", () => {
+    const favBtn = action(null, () => {
       toggleFavorite({ key: routeKey, route });
-      favorite.textContent = isFavorite(routeKey) ? "★ 已收藏路線" : "☆ 收藏路線";
-    }, "compact");
-    favorite.textContent = isFavorite(routeKey) ? "★ 已收藏路線" : "☆ 收藏路線";
+      syncFavButton();
+    }, "pill-btn");
+    function syncFavButton() {
+      const saved = isFavorite(routeKey);
+      favBtn.classList.toggle("active", saved);
+      favBtn.replaceChildren(icon(saved ? "starFilled" : "star", "ico ico-sm"), element("span", saved ? "已收藏" : "收藏"));
+    }
+    syncFavButton();
+
+    actionBar.append(mapBtn, favBtn);
     const status = element("p", "", "status");
     status.hidden = true;
-    stack.append(controls, favorite, status, list);
-    list.append(element("p", "正在載入站牌…", "status"));
+    const listWrap = element("div");
+    listWrap.append(element("p", "正在載入站牌…", "status"));
+    stack.append(dirHolder, actionBar, status, listWrap);
+
     const id = encodeURIComponent(route.routeid);
-    let stops;
-    let realtime;
-    let entries = [];
     try {
       stops = await api(`routes/${id}/stops`);
       if (!isCurrent(screen)) return;
       showSource(stops.source);
-      stops.data.paths.forEach((path, index) => {
-        const option = element("option", path.name || `方向 ${index + 1}`);
-        option.value = path.pathid;
-        direction.append(option);
-      });
-      if (route.pathid != null && [...direction.options].some(option => option.value === String(route.pathid))) {
-        direction.value = route.pathid;
+      const paths = stops.data.paths ?? [];
+      if (paths.length) {
+        if (!paths.some(p => String(p.pathid) === selectedPathId)) {
+          selectedPathId = String(paths[0].pathid);
+        }
+        renderDirectionSelector(paths);
+        mapBtn.disabled = false;
+        renderStops();
+        onScreenExit(pollETAs(updateETAs).stop);
+      } else {
+        listWrap.replaceChildren(element("p", "找不到這條路線的站牌。", "status"));
       }
-      direction.disabled = direction.options.length < 2;
-      map.disabled = !direction.options.length;
-      direction.addEventListener("change", () => { haptic("click"); renderStops(); });
-      renderStops();
-      if (direction.options.length) onScreenExit(pollETAs(updateETAs).stop);
     } catch (error) {
-      if (isCurrent(screen)) list.replaceChildren(element("p", error.message, "status"));
+      if (isCurrent(screen)) listWrap.replaceChildren(element("p", error.message, "status"));
     }
+
+    function renderDirectionSelector(paths) {
+      if (paths.length <= 2) {
+        const tabs = element("div", null, "dir-tabs");
+        tabs.setAttribute("role", "group");
+        tabs.setAttribute("aria-label", "行駛方向");
+        const buttons = paths.map((path, idx) => {
+          const text = path.name && path.name !== "Unknown" ? `往 ${path.name}` : `方向 ${idx + 1}`;
+          const active = String(path.pathid) === selectedPathId;
+          const btn = action(text, () => {
+            if (selectedPathId === String(path.pathid)) return;
+            selectedPathId = String(path.pathid);
+            haptic("click");
+            for (const item of buttons) {
+              const isSelected = item.id === selectedPathId;
+              item.el.classList.toggle("active", isSelected);
+              item.el.setAttribute("aria-pressed", String(isSelected));
+            }
+            renderStops();
+          }, active ? "dir-tab active" : "dir-tab");
+          btn.setAttribute("aria-pressed", String(active));
+          btn.title = text;
+          return { id: String(path.pathid), el: btn };
+        });
+        tabs.append(...buttons.map(item => item.el));
+        dirHolder.replaceChildren(tabs);
+      } else {
+        const select = element("select");
+        select.setAttribute("aria-label", "行駛方向");
+        paths.forEach((path, idx) => {
+          const opt = element("option", path.name ? `往 ${path.name}` : `方向 ${idx + 1}`);
+          opt.value = path.pathid;
+          select.append(opt);
+        });
+        select.value = selectedPathId;
+        select.addEventListener("change", () => {
+          selectedPathId = select.value;
+          haptic("click");
+          renderStops();
+        });
+        dirHolder.replaceChildren(select);
+      }
+    }
+
     async function updateETAs(signal) {
       try {
         const result = await api(`routes/${id}/realtime`, stops.source === "mock" ? { demo: "1" } : {}, signal);
@@ -186,22 +306,56 @@ export function createBusApp(back) {
       showSource(realtime?.source ?? (stops.source === "mock" ? "mock" : null));
       renderETAs();
     }
+
     function renderETAs() {
-      const livePath = realtime?.data.paths.find(item => String(item.pathid) === direction.value);
+      const livePath = realtime?.data.paths.find(item => String(item.pathid) === selectedPathId);
       const etas = new Map(livePath?.stops?.map(stop => [String(stop.stopid), stop]));
-      for (const { stop, eta } of entries) setETA(eta, formatETA(etas.get(String(stop.stopid))), realtime?.source);
+      for (const { stop, badge, plates } of entries) {
+        const live = etas.get(String(stop.stopid));
+        updateEtaBadge(badge, live, realtime?.source);
+        const plateList = (live?.etas ?? []).map(item => item?.plate).filter(Boolean).slice(0, 2);
+        plates.replaceChildren(...plateList.map(plate => element("span", plate, "bus-plate")));
+      }
     }
+
     function renderStops() {
-      const path = stops.data.paths.find(item => String(item.pathid) === direction.value);
-      entries = (path?.stops ?? []).map(stop => ({ stop, eta: element("strong", null, "stop-eta") }));
-      const rows = entries.map(({ stop, eta }) => {
-        return stopCard(element("div", null, "stop-card"), {
-          route_name: routeLabel(route), stop_name: stop.stop_name || stop.name || `第 ${stop.seq} 站`
-        }, eta, path.name);
+      const path = stops.data.paths.find(item => String(item.pathid) === selectedPathId);
+      const list = element("div", null, "stop-list");
+      entries = (path?.stops ?? []).map((stop, idx) => {
+        const badge = makeEtaBadge("…", "empty");
+        const plates = element("span", null, "stop-sub");
+        const seq = Number.isFinite(stop.seq) ? stop.seq : idx + 1;
+        const stopName = stop.stop_name || stop.name || `第 ${seq} 站`;
+        const stopObj = {
+          routeid: route.routeid,
+          route_name: label,
+          city_code: route.city_code,
+          pathid: path.pathid,
+          path_name: path.name,
+          stopid: stop.stopid,
+          stop_name: stopName
+        };
+        const key = stopKey(stopObj);
+        const star = makeStarButton(isFavorite(key), () => {
+          toggleFavorite({ key, stop: stopObj });
+          setStarState(star, isFavorite(key));
+        });
+        const main = element("div", null, "stop-main");
+        const sub = element("div", null, "stop-sub");
+        sub.append(element("span", `#${seq}`), plates);
+        main.append(element("span", stopName, "stop-title"), sub);
+
+        const row = element("div", null, "stop-row");
+        row.append(badge, main, star);
+        list.append(row);
+        return { stop, badge, plates };
       });
-      if (!rows.length) rows.push(element("p", "此方向沒有站牌。", "status"));
-      list.replaceChildren(...rows);
-      renderETAs();
+      if (!entries.length) {
+        listWrap.replaceChildren(element("p", "此方向沒有站牌。", "status"));
+      } else {
+        listWrap.replaceChildren(list);
+        renderETAs();
+      }
     }
   }
 
@@ -213,40 +367,46 @@ export function createBusApp(back) {
     haptic("click");
   }
 
-  function stopButton(stop, back, eta) {
+  function stopButton(stop, back, badge) {
     const key = stopKey(stop);
-    const row = element("div", null, "stop-card stop-actions");
-    const open = action(null, () => { haptic("success"); routeDetails(stop, back); }, "stop-open");
-    stopCard(open, stop, eta, stop.path_name);
-    const star = action(isFavorite(key) ? "★" : "☆", () => {
+    const card = element("div", null, "fav-card");
+    const open = action(null, () => { haptic("success"); routeDetails(stop, back); }, "fav-open");
+    const body = element("span", null, "fav-body");
+    const heading = element("span", null, "fav-heading");
+    heading.append(element("span", routeLabel(stop), "fav-route"), document.createTextNode(stop.stop_name || stop.name || "未命名站牌"));
+    body.append(heading);
+    const metaParts = [];
+    if (stop.path_name && stop.path_name !== "Unknown") metaParts.push(`往 ${stop.path_name}`);
+    const dist = formatDistance(stop.distance);
+    if (dist) metaParts.push(dist);
+    if (metaParts.length) body.append(element("span", metaParts.join(" · "), "fav-meta"));
+    open.append(badge, body);
+
+    const star = makeStarButton(isFavorite(key), () => {
       toggleFavorite({ key, stop });
       if (back === showFavorites) showFavorites();
-      else star.textContent = isFavorite(key) ? "★" : "☆";
-    }, "star");
-    star.setAttribute("aria-label", "切換站牌收藏");
-    row.append(open, star);
-    return row;
-  }
-
-  function setETA(eta, value, source) {
-    if (eta.textContent !== value) eta.textContent = value;
-    eta.classList.toggle("demo-eta", source === "mock");
+      else setStarState(star, isFavorite(key));
+    });
+    card.append(open, star);
+    return card;
   }
 
   async function loadStopETAs(entries, signal, current, source = null) {
     const pending = new Map();
     const sources = new Set(source ? [source] : []);
-    await Promise.all(entries.map(async ({ stop, eta }) => {
+    await Promise.all(entries.map(async ({ stop, badge }) => {
       const { routeid } = stop;
-      if (!pending.has(routeid)) pending.set(routeid, api(`routes/${encodeURIComponent(routeid)}/realtime`,
-        source === "mock" ? { demo: "1" } : {}, signal));
+      if (!pending.has(routeid)) {
+        pending.set(routeid, api(`routes/${encodeURIComponent(routeid)}/realtime`,
+          source === "mock" ? { demo: "1" } : {}, signal));
+      }
       try {
         const result = await pending.get(routeid);
         if (signal.aborted || !current()) return;
-        setETA(eta, formatETA(findStopETA(result.data, stop)), result.source);
+        updateEtaBadge(badge, findStopETA(result.data, stop), result.source);
         sources.add(result.source);
       } catch {
-        if (!signal.aborted && current()) setETA(eta, "無到站資料");
+        if (!signal.aborted && current()) updateEtaBadge(badge, null, null, "無資料");
       }
     }));
     if (!signal.aborted && current()) showSource(sources.size > 1 ? "mixed" : sources.values().next().value);
@@ -258,15 +418,17 @@ export function createBusApp(back) {
     const entries = [];
     for (const item of favorites) {
       if (!item.stop) {
-        if (item.route) stack.append(action(`★ ${routeLabel(item.route)}`, () => routeDetails(item.route, showFavorites)));
+        if (item.route) stack.append(routeButton(item.route, showFavorites));
         continue;
       }
-      const eta = element("strong", "…", "stop-eta");
-      stack.append(stopButton(item.stop, showFavorites, eta));
-      entries.push({ stop: item.stop, eta });
+      const badge = makeEtaBadge("…", "empty");
+      stack.append(stopButton(item.stop, showFavorites, badge));
+      entries.push({ stop: item.stop, badge });
     }
     if (entries.length) {
-      stack.prepend(action("地圖", () => favoritesMap(entries.map(entry => entry.stop)), "compact"));
+      const mapBtn = action(null, () => favoritesMap(entries.map(entry => entry.stop)), "pill-btn");
+      mapBtn.append(icon("map", "ico ico-sm"), element("span", "收藏地圖"));
+      stack.prepend(mapBtn);
       onScreenExit(pollETAs(signal => loadStopETAs(entries, signal, () => isCurrent(screen))).stop);
     }
   }
@@ -338,6 +500,7 @@ export function createBusApp(back) {
 
   async function nearby(initialCity) {
     const [stack, screen] = section("附近站牌", home);
+    const topControls = element("div", null, "row controls");
     const city = element("select");
     city.setAttribute("aria-label", "選擇縣市");
     for (const [value, name] of Object.entries({ Taipei: "臺北市", NewTaipei: "新北市", Taoyuan: "桃園市",
@@ -350,7 +513,7 @@ export function createBusApp(back) {
     let chosen = Boolean(initialCity);
     const gps = element("p", "正在取得定位…", "status");
     const results = element("div", null, "stack");
-    const map = action("地圖", () => {
+    const mapBtn = action(null, () => {
       const { data, source } = nearbyResults;
       const [lat, lon] = position;
       const selectedCity = city.value;
@@ -364,14 +527,16 @@ export function createBusApp(back) {
           return { buses: [], source, notice: "無法取得公車位置，仍顯示站牌。" };
         }
       } });
-    }, "compact");
-    stack.append(city, gps, map, results);
+    }, "pill-btn");
+    mapBtn.append(icon("map", "ico ico-sm"), element("span", "地圖"));
+    topControls.append(city, mapBtn);
+    stack.append(topControls, gps, results);
     city.addEventListener("change", () => { chosen = true; load(); });
     let request = 0, position, nearbyResults, polling, entries = [];
     async function load() {
       const token = ++request;
       city.disabled = true;
-      map.disabled = true;
+      mapBtn.disabled = true;
       entries = [];
       gps.textContent = "正在取得定位…";
       showSource(null);
@@ -394,10 +559,10 @@ export function createBusApp(back) {
         showSource(result.source);
         position = [sample.latitude, sample.longitude];
         nearbyResults = result;
-        map.disabled = false;
-        entries = result.data.map(stop => ({ stop, eta: element("strong", "…", "stop-eta") }));
+        mapBtn.disabled = false;
+        entries = result.data.map(stop => ({ stop, badge: makeEtaBadge("…", "empty") }));
         results.replaceChildren(...(entries.length ?
-          entries.map(({ stop, eta }) => stopButton(stop, () => nearby(city.value), eta)) :
+          entries.map(({ stop, badge }) => stopButton(stop, () => nearby(city.value), badge)) :
           [element("p", "此縣市 500 公尺內沒有站牌。", "status")]));
         if (polling) polling.refresh();
         else if (entries.length) {
