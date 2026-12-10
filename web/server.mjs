@@ -123,10 +123,15 @@ if (isMain) {
   const port = Number(process.env.PORT || 8787);
   const server = createNodeServer();
   server.listen(port, host, () => {
-    console.log(`WatchBrowser server listening on:`);
-    console.log(`  Local: http://127.0.0.1:${port}`);
-    for (const ip of lanAddresses()) {
-      console.log(`  LAN:   http://${ip}:${port}`);
+    if (host === "0.0.0.0" || host === "::") {
+      console.log(`WatchBrowser server listening on:`);
+      console.log(`  Local: http://127.0.0.1:${port}`);
+      for (const ip of lanAddresses()) {
+        console.log(`  LAN:   http://${ip}:${port}`);
+      }
+    } else {
+      const displayHost = host.includes(":") ? `[${host}]` : host;
+      console.log(`WatchBrowser server listening on http://${displayHost}:${port}`);
     }
     console.log(`DATA_MODE=${process.env.DATA_MODE || "auto"} UPSTREAM_BASE=${process.env.UPSTREAM_BASE || "https://bus.avianjay.sbs"}`);
   });
