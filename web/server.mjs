@@ -1,4 +1,5 @@
 import http from "node:http";
+import os from "node:os";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,13 +105,29 @@ export function createNodeServer(options = {}) {
   });
 }
 
+function lanAddresses() {
+  const result = [];
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const info of entries || []) {
+      if (info.family === "IPv4" && !info.internal) {
+        result.push(info.address);
+      }
+    }
+  }
+  return result;
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const host = process.env.HOST || "0.0.0.0";
   const port = Number(process.env.PORT || 8787);
   const server = createNodeServer();
   server.listen(port, host, () => {
-    console.log(`WatchBrowser server listening on http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`);
+    console.log(`WatchBrowser server listening on:`);
+    console.log(`  Local: http://127.0.0.1:${port}`);
+    for (const ip of lanAddresses()) {
+      console.log(`  LAN:   http://${ip}:${port}`);
+    }
     console.log(`DATA_MODE=${process.env.DATA_MODE || "auto"} UPSTREAM_BASE=${process.env.UPSTREAM_BASE || "https://bus.avianjay.sbs"}`);
   });
 }

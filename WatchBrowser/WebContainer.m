@@ -102,11 +102,19 @@ static NSString * const NoZoomUserScript =
      "  }"
      "})();";
 
+static NSNumber *EffectivePort(NSURL *url) {
+    if (url.port) return url.port;
+    return [url.scheme.lowercaseString isEqualToString:@"http"] ? @80 : @443;
+}
+
 static BOOL SameOrigin(NSURL *left, NSURL *right) {
-    return [left.scheme.lowercaseString isEqualToString:@"https"] &&
-           [right.scheme.lowercaseString isEqualToString:@"https"] &&
+    NSString *leftScheme = left.scheme.lowercaseString;
+    NSString *rightScheme = right.scheme.lowercaseString;
+    BOOL validScheme = [leftScheme isEqualToString:@"https"] || [leftScheme isEqualToString:@"http"];
+    return validScheme &&
+           [leftScheme isEqualToString:rightScheme] &&
            [left.host.lowercaseString isEqualToString:right.host.lowercaseString] &&
-           [(left.port ?: @443) isEqualToNumber:(right.port ?: @443)];
+           [EffectivePort(left) isEqualToNumber:EffectivePort(right)];
 }
 
 @interface WebContainerDelegate : NSObject

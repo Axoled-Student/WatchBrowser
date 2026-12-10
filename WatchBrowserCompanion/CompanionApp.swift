@@ -17,7 +17,7 @@ struct WatchBrowserCompanionApp: App {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Text("請在手錶上開啟「手錶應用程式」，長按畫面右下角可自訂 HTTPS 伺服器網址。")
+                    Text("請在手錶上開啟「手錶應用程式」，點選畫面右下角的齒輪圖示設定伺服器網址（支援 https:// 或同 Wi-Fi 的 http://區域網路IP:8787）。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

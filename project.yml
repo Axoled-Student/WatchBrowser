@@ -25,6 +25,11 @@ targets:
     platform: watchOS
     deploymentTarget: "26.0"
     sources: [WatchBrowser]
+    info:
+      path: WatchBrowser/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

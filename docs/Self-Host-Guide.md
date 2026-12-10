@@ -42,13 +42,21 @@ $env:DATA_MODE = "auto"
 node server.mjs
 ```
 
-## 3. Expose over HTTPS (required by WatchBrowser)
+## 3. Connect from your Apple Watch
 
-WatchBrowser requires an `https://` URL. Keep `node server.mjs` running, then expose port `8787` with one of these options:
+### Option A: Same Wi-Fi (fastest, no tunnel needed)
 
-### Option A: Cloudflare Quick Tunnel (fastest, no domain needed)
+When `node server.mjs` starts, it prints your computer's LAN address, for example:
 
-Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (on Windows: `winget install Cloudflare.cloudflared`), then run in a second terminal:
+```text
+  LAN:   http://192.168.1.42:8787
+```
+
+Make sure your Apple Watch (or paired iPhone) is on the same Wi-Fi network and allow Node.js through Windows Firewall if prompted. You can enter `http://192.168.1.42:8787` directly in WatchBrowser.
+
+### Option B: Remote access over HTTPS (Cloudflare Quick Tunnel, no domain needed)
+
+To use WatchBrowser away from home Wi-Fi (cellular or another network), keep `node server.mjs` running, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (on Windows: `winget install Cloudflare.cloudflared`), and run in a second terminal:
 
 ```sh
 cloudflared tunnel --url http://127.0.0.1:8787
@@ -56,7 +64,7 @@ cloudflared tunnel --url http://127.0.0.1:8787
 
 Copy the `https://<random-name>.trycloudflare.com` URL printed in the terminal. (The URL changes when you restart `cloudflared`.)
 
-### Option B: Permanent custom domain via Cloudflare Named Tunnel
+### Option C: Permanent custom domain via Cloudflare Named Tunnel
 
 1. In [Cloudflare Zero Trust](https://one.dash.cloudflare.com/) -> **Networks** -> **Tunnels**, create a tunnel.
 2. Add a **Public Hostname** (for example `watch.yourdomain.com`) pointing to `http://127.0.0.1:8787`.
@@ -65,7 +73,7 @@ Copy the `https://<random-name>.trycloudflare.com` URL printed in the terminal. 
    cloudflared.exe service install <YOUR_TUNNEL_TOKEN>
    ```
 
-### Option C: Tailscale Funnel (permanent `.ts.net` HTTPS URL)
+### Option D: Tailscale Funnel (permanent `.ts.net` HTTPS URL)
 
 If you use [Tailscale](https://tailscale.com/):
 
@@ -76,6 +84,6 @@ tailscale funnel 8787
 ## 4. Point WatchBrowser on your Apple Watch to your server
 
 1. Open **WatchBrowser** on your Apple Watch.
-2. **Touch and hold the bottom-right corner** of the screen to open **網站設定** (Website Settings).
-3. Enter your `https://...` URL and tap **開啟** (Open).
+2. Tap the **gear icon** in the bottom-right corner to open **網站設定** (Website Settings).
+3. Enter your `http://<LAN-IP>:8787` (same Wi-Fi) or `https://...` (tunnel) URL and tap **開啟** (Open).
 4. The custom URL is saved across app relaunches. Tap **恢復預設網址** in the same menu anytime to return to `https://applewatch.598787.xyz`.
