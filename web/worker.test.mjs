@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import worker from "./worker.mjs";
+import { createNodeServer } from "./server.mjs";
 import { pollETAs } from "./public/apps/eta-poll.js";
 import { etaTier, findStopETA, formatETA, importYABusFavorites, readFavorites, routeBadgeLines, saveFavorites } from "./public/apps/favorites.js";
 
@@ -204,4 +205,30 @@ test("imports YABus v2 groups locally without duplicating route and boarding fav
     payload: { groups: { 通勤: [boarding, route], 常用: [boarding, { type: "station", stationId: "1" }] } } });
   assert.deepEqual(items.map(item => item.key), ["stop:TXG4030:0:21815", "route:TXG73"]);
   assert.throws(() => importYABusFavorites({ schema_version: 1, payload: { groups: {} } }));
+});
+
+test("standalone Node server serves static assets, blocks traversal, and proxies API routes", async () => {
+  const server = createNodeServer({ dataMode: "mock" });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get("content-type"), /text\/html/);
+    assert.equal(htmlRes.headers.get("x-content-type-options"), "nosniff");
+    const html = await htmlRes.text();
+    assert.match(html, /maximum-scale=1,user-scalable=no/);
+
+    const apiRes = await fetch(`${base}/api/routes?query=307&demo=1`);
+    assert.equal(apiRes.status, 200);
+    const apiJson = await apiRes.json();
+    assert.equal(apiJson.source, "mock");
+    assert.equal(apiJson.data[0].route_name, "307");
+
+    assert.equal((await fetch(`${base}/_headers`)).status, 404);
+    assert.equal((await fetch(`${base}/..%2Fworker.mjs`)).status, 403);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });

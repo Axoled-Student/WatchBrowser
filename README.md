@@ -40,7 +40,7 @@ cd web
 npx wrangler@4.169.0 dev
 ```
 
-See [WatchBridge API](docs/WatchBridge-API.md), [Windows hosting and sideloading](docs/Windows-Guide.md), and [simulator screenshots and logs](docs/Simulator-Verification.md).
+See [WatchBridge API](docs/WatchBridge-API.md), [Self-hosting on your own computer](docs/Self-Host-Guide.md), [Windows hosting and sideloading](docs/Windows-Guide.md), and [simulator screenshots and logs](docs/Simulator-Verification.md).
 
 ## Device limitations
 
