@@ -47,13 +47,20 @@ private struct BrowserScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.black)
             }
-            Color.clear
-                .contentShape(Rectangle())
-                .frame(width: 20, height: 24)
-                .onLongPressGesture { settings = true }
-                .accessibilityLabel("網站設定")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { settings = true }
+            Button {
+                settings = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 26, height: 26)
+                    .background(.black.opacity(0.45), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 8)
+            .padding(.bottom, 8)
+            .onLongPressGesture { settings = true }
+            .accessibilityLabel("網站設定")
         }
         .ignoresSafeArea(.container, edges: .all)
         .task { if bridge.webView == nil { bridge.load(url) } }
@@ -97,7 +104,7 @@ private struct WebsiteSettings: View {
     var body: some View {
         ScrollView {
             Text("網站設定").font(.headline)
-            TextField("HTTPS 網址", text: $current)
+            TextField("https://... 或 http://192.168.x.x:8787", text: $current)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("開啟") {

@@ -13,6 +13,15 @@
 - (void)setNavigationDelegate:(id)delegate;
 - (id)scrollView;
 - (void)setContentInsetAdjustmentBehavior:(NSInteger)behavior;
+- (void)setBouncesZoom:(BOOL)bouncesZoom;
+- (void)setMinimumZoomScale:(CGFloat)scale;
+- (void)setMaximumZoomScale:(CGFloat)scale;
+- (void)setZoomScale:(CGFloat)scale;
+- (id)pinchGestureRecognizer;
+- (NSArray *)subviews;
+- (NSArray *)gestureRecognizers;
+- (NSUInteger)numberOfTapsRequired;
+- (void)setEnabled:(BOOL)enabled;
 - (NSURLRequest *)request;
 - (NSURLResponse *)response;
 - (id)targetFrame;
@@ -24,11 +33,88 @@
 - (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^ _Nullable)(id, NSError *))handler;
 @end
 
+static void DisableDoubleTapAndZoomGestures(id view) {
+    if (!view) return;
+    if ([view respondsToSelector:@selector(gestureRecognizers)]) {
+        for (id recognizer in [view gestureRecognizers]) {
+            if (![recognizer respondsToSelector:@selector(setEnabled:)]) continue;
+            BOOL isMultiTap = [recognizer respondsToSelector:@selector(numberOfTapsRequired)] &&
+                              [recognizer numberOfTapsRequired] >= 2;
+            NSString *className = NSStringFromClass([recognizer class]);
+            BOOL isZoomGesture = [className containsString:@"DoubleTap"] ||
+                                 [className containsString:@"Pinch"] ||
+                                 [className containsString:@"Zoom"];
+            if (isMultiTap || isZoomGesture) {
+                [recognizer setEnabled:NO];
+            }
+        }
+    }
+    if ([view respondsToSelector:@selector(subviews)]) {
+        for (id child in [view subviews]) {
+            DisableDoubleTapAndZoomGestures(child);
+        }
+    }
+}
+
+static void DisableWebViewZoom(id webView) {
+    if (!webView) return;
+    id scrollView = [webView respondsToSelector:@selector(scrollView)] ? [webView scrollView] : nil;
+    if (scrollView) {
+        if ([scrollView respondsToSelector:@selector(setBouncesZoom:)]) {
+            [scrollView setBouncesZoom:NO];
+        }
+        if ([scrollView respondsToSelector:@selector(setMinimumZoomScale:)]) {
+            [scrollView setMinimumZoomScale:1.0];
+        }
+        if ([scrollView respondsToSelector:@selector(setMaximumZoomScale:)]) {
+            [scrollView setMaximumZoomScale:1.0];
+        }
+        if ([scrollView respondsToSelector:@selector(setZoomScale:)]) {
+            [scrollView setZoomScale:1.0];
+        }
+        if ([scrollView respondsToSelector:@selector(pinchGestureRecognizer)]) {
+            id pinch = [scrollView pinchGestureRecognizer];
+            if ([pinch respondsToSelector:@selector(setEnabled:)]) {
+                [pinch setEnabled:NO];
+            }
+        }
+    }
+    DisableDoubleTapAndZoomGestures(webView);
+}
+
+static NSString * const NoZoomUserScript =
+    @"(() => {"
+     "  const apply = () => {"
+     "    let meta = document.querySelector('meta[name=\"viewport\"]');"
+     "    const lock = 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';"
+     "    if (!meta) {"
+     "      meta = document.createElement('meta');"
+     "      meta.name = 'viewport';"
+     "      (document.head || document.documentElement).appendChild(meta);"
+     "    }"
+     "    meta.setAttribute('content', lock);"
+     "    if (document.documentElement) document.documentElement.style.touchAction = 'manipulation';"
+     "    if (document.body) document.body.style.touchAction = 'manipulation';"
+     "  };"
+     "  apply();"
+     "  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {"
+     "    document.addEventListener(type, e => e.preventDefault(), { passive: false });"
+     "  }"
+     "})();";
+
+static NSNumber *EffectivePort(NSURL *url) {
+    if (url.port) return url.port;
+    return [url.scheme.lowercaseString isEqualToString:@"http"] ? @80 : @443;
+}
+
 static BOOL SameOrigin(NSURL *left, NSURL *right) {
-    return [left.scheme.lowercaseString isEqualToString:@"https"] &&
-           [right.scheme.lowercaseString isEqualToString:@"https"] &&
+    NSString *leftScheme = left.scheme.lowercaseString;
+    NSString *rightScheme = right.scheme.lowercaseString;
+    BOOL validScheme = [leftScheme isEqualToString:@"https"] || [leftScheme isEqualToString:@"http"];
+    return validScheme &&
+           [leftScheme isEqualToString:rightScheme] &&
            [left.host.lowercaseString isEqualToString:right.host.lowercaseString] &&
-           [(left.port ?: @443) isEqualToNumber:(right.port ?: @443)];
+           [EffectivePort(left) isEqualToNumber:EffectivePort(right)];
 }
 
 @interface WebContainerDelegate : NSObject
@@ -53,6 +139,7 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 }
 
 - (void)webView:(id)webView didFinishNavigation:(id)navigation {
+    DisableWebViewZoom(webView);
     self.onStatus(nil);
 }
 
@@ -117,6 +204,8 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     delegate.onMessage = onMessage;
     id script = [[scriptClass alloc] initWithSource:bridgeScript injectionTime:0 forMainFrameOnly:YES];
     [controller addUserScript:script];
+    id noZoomScript = [[scriptClass alloc] initWithSource:NoZoomUserScript injectionTime:1 forMainFrameOnly:NO];
+    [controller addUserScript:noZoomScript];
     [controller addScriptMessageHandlerWithReply:delegate contentWorld:[worldClass pageWorld] name:@"watchBridge"];
 
     NSObject *webView = [[webClass alloc] initWithFrame:CGRectZero configuration:config];
@@ -128,6 +217,7 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     if ([scrollView respondsToSelector:@selector(setContentInsetAdjustmentBehavior:)]) {
         [scrollView setContentInsetAdjustmentBehavior:2];
     }
+    DisableWebViewZoom(webView);
     [webView setNavigationDelegate:delegate];
     [webView loadRequest:[NSURLRequest requestWithURL:startURL]];
     return webView;
