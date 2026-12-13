@@ -29,9 +29,9 @@ export const meta = {
 function findStopEta(realtimeData, pathId, stopId) {
   const paths = realtimeData?.paths;
   if (!Array.isArray(paths)) return null;
-  const path = paths.find(p => String(p.pathid) === String(pathId)) ?? paths[0];
+  const path = paths.find(p => String(p.pathid) === String(pathId));
   if (!path || !Array.isArray(path.stops)) return null;
-  return path.stops.find(s => String(s.stopid) === String(stopId)) ?? path.stops[0] ?? null;
+  return path.stops.find(s => String(s.stopid) === String(stopId)) ?? null;
 }
 
 function etaAccentColor(seconds) {

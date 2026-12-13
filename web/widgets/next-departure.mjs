@@ -37,8 +37,9 @@ function parseStops(raw) {
 function findEta(realtimeData, pathId, stopId) {
   const paths = realtimeData?.paths;
   if (!Array.isArray(paths)) return null;
-  const path = paths.find(p => String(p.pathid) === String(pathId)) ?? paths[0];
-  const stop = path?.stops?.find(s => String(s.stopid) === String(stopId)) ?? path?.stops?.[0];
+  const path = paths.find(p => String(p.pathid) === String(pathId));
+  if (!path || !Array.isArray(path.stops)) return null;
+  const stop = path.stops.find(s => String(s.stopid) === String(stopId));
   if (!stop) return null;
   return {
     eta: typeof stop.eta === "number" ? Math.max(0, Math.round(stop.eta)) : null,
