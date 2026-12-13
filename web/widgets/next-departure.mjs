@@ -67,13 +67,14 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
 
   const resolved = await Promise.all(
     stops.map(async (stop, idx) => {
-      let result = null;
-      if (ctx.fetchRealtime) {
-        const res = await ctx.fetchRealtime(stop.routeId);
-        result = findEta(res?.data, stop.pathId, stop.stopId);
+      if (!ctx.fetchRealtime) {
+        const eta = 180 + idx * 180;
+        return { ...stop, eta, message: null, arrivalDate: new Date(now.getTime() + eta * 1000) };
       }
-      const eta = result?.eta ?? (180 + idx * 180);
-      const message = result?.message ?? null;
+      const res = await ctx.fetchRealtime(stop.routeId);
+      const result = findEta(res?.data, stop.pathId, stop.stopId);
+      const eta = typeof result?.eta === "number" ? result.eta : null;
+      const message = result?.message ?? (eta === null ? "無資料" : null);
       const arrivalDate = typeof eta === "number" && eta > 0
         ? new Date(now.getTime() + eta * 1000)
         : null;
@@ -81,7 +82,7 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
     })
   );
 
-  const soonest = [...resolved].sort((a, b) => (a.eta ?? 99999) - (b.eta ?? 99999))[0];
+  const soonest = [...resolved].sort((a, b) => (a.eta ?? Infinity) - (b.eta ?? Infinity))[0];
   let view;
 
   if (family === "accessoryInline") {

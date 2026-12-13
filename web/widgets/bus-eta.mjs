@@ -187,9 +187,11 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
       if (stop.message) message = String(stop.message);
     }
   }
-  if (etaSec === null && !message) {
+  if (!ctx.fetchRealtime) {
     etaSec = 240;
     isMock = true;
+  } else if (etaSec === null && !message) {
+    message = "無資料";
   }
 
   const info = { routeId, pathId, stopId, routeName, stopName, directionName, message };
