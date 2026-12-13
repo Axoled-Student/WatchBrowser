@@ -69,7 +69,7 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
         let params = WidgetClient.parseParamsQuery(configuration.paramsQuery)
         let family = Self.familyName(context.family)
 
-        async let catalogTask = WidgetClient.fetchCatalog(baseURL: baseURL)
+        async let catalogTask = WidgetClient.fetchCatalog(baseURL: WidgetClient.resolveBaseURL())
         let renderResult = await WidgetClient.fetchRender(
             baseURL: baseURL,
             widgetId: widgetId,
