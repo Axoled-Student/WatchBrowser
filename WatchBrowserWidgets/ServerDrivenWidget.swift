@@ -127,8 +127,8 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
     }
 
     private static func isExpired(_ response: WidgetRenderResponse, now: Date = Date()) -> Bool {
-        let expiry = response.reloadAfter ?? response.entries.map(\.date).max() ?? .distantPast
-        return expiry < now
+        guard let lastEntry = response.entries.map(\.date).max() else { return true }
+        return lastEntry.addingTimeInterval(15 * 60) < now
     }
 
     private static func familyName(_ family: WidgetFamily) -> String {
