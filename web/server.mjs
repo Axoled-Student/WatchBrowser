@@ -71,9 +71,31 @@ function createAssetsFetcher(publicDir) {
   };
 }
 
+const MAX_BODY_BYTES = 64 * 1024;
+
+class PayloadTooLargeError extends Error {}
+
+async function readRequestBody(req, maxBytes = MAX_BODY_BYTES) {
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new PayloadTooLargeError("Payload Too Large");
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw new PayloadTooLargeError("Payload Too Large");
+    }
+    chunks.push(chunk);
+  }
+  return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+}
+
 export function createNodeServer(options = {}) {
   const publicDir = options.publicDir ?? DEFAULT_PUBLIC_DIR;
   const delayMs = Number(options.delayMs ?? process.env.DELAY_MS ?? 0);
+  const maxBodyBytes = Number(options.maxBodyBytes ?? MAX_BODY_BYTES);
   const env = {
     DATA_MODE: options.dataMode ?? process.env.DATA_MODE ?? "auto",
     UPSTREAM_BASE: options.upstreamBase ?? process.env.UPSTREAM_BASE ?? "https://bus.avianjay.sbs",
@@ -93,9 +115,22 @@ export function createNodeServer(options = {}) {
       }
       let body;
       if (req.method !== "GET" && req.method !== "HEAD") {
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        if (chunks.length > 0) body = Buffer.concat(chunks);
+        if (!url.pathname.startsWith("/api/")) {
+          res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Method Not Allowed");
+          return;
+        }
+        try {
+          body = await readRequestBody(req, maxBodyBytes);
+        } catch (err) {
+          if (err instanceof PayloadTooLargeError) {
+            res.writeHead(413, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Payload Too Large");
+            req.destroy();
+            return;
+          }
+          throw err;
+        }
       }
       const request = new Request(url, { method: req.method, headers, body });
       const response = await worker.fetch(request, env);
