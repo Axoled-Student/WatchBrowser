@@ -218,6 +218,7 @@ test("standalone Node server serves static assets, blocks traversal, and proxies
     assert.equal(htmlRes.status, 200);
     assert.match(htmlRes.headers.get("content-type"), /text\/html/);
     assert.equal(htmlRes.headers.get("x-content-type-options"), "nosniff");
+    assert.match(htmlRes.headers.get("content-security-policy"), /style-src 'self' 'sha256-XZ0DtAHhFGw96dU8rOuBITRR39XPw7lD9ijGTNn4xTw='/);
     const html = await htmlRes.text();
     assert.match(html, /maximum-scale=1,user-scalable=no/);
     assert.match(html, /meta name="color-scheme" content="dark"/);
