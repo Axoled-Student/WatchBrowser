@@ -1,3 +1,5 @@
+import { handleWidgetAction, listWidgets, renderWidget } from "./widgets/registry.mjs";
+
 const DEFAULT_UPSTREAM_BASE = "https://bus.avianjay.sbs";
 const CITIES = ["Taipei", "NewTaipei", "Taoyuan", "Taichung", "Tainan", "Kaohsiung"];
 const fixtureRoutes = [
@@ -116,42 +118,94 @@ function result(body, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+async function resolveTransit(spec, env, forceMock) {
+  if (!forceMock) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const upstreamBase = (env.UPSTREAM_BASE?.trim() || DEFAULT_UPSTREAM_BASE).replace(/\/+$/, "");
+      const response = await fetch(upstreamBase + spec.path, {
+        headers: { Accept: "application/json" },
+        redirect: "manual",
+        signal: controller.signal,
+        ...(spec.ttl ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200": spec.ttl, "201-599": 0 } } } : {})
+      });
+      if (response.ok) {
+        const data = liveData(spec, await response.json());
+        if (data !== null) return { status: 200, body: { source: "live", data } };
+      }
+      if (response.status === 404) return { status: 404, body: { error: "找不到公車資料。" } };
+      console.warn("Transit upstream response unavailable", { endpoint: spec.type, status: response.status });
+    } catch (error) {
+      console.warn("Transit upstream request failed", { endpoint: spec.type, error: error.name });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (env.DATA_MODE === "live") return { status: 502, body: { error: "暫時無法取得即時公車資料。" } };
+  }
+  const data = demo(spec);
+  return data === null
+    ? { status: 502, body: { error: "暫時無法取得這條路線的即時資料。" } }
+    : { status: 200, body: { source: "mock", data } };
+}
+
+async function handleWidgets(request, url, env) {
+  if (url.pathname === "/api/widgets/v1/catalog") {
+    if (request.method !== "GET") return result({ error: "請使用 GET 方法。" }, 405);
+    return result({ version: 1, widgets: listWidgets() });
+  }
+  if (url.pathname === "/api/widgets/v1/render") {
+    if (request.method !== "GET") return result({ error: "請使用 GET 方法。" }, 405);
+    const id = url.searchParams.get("id")?.trim();
+    if (!id) return result({ error: "Missing required query parameter: id" }, 400);
+    const family = url.searchParams.get("family")?.trim() || undefined;
+    const params = {};
+    for (const [key, value] of url.searchParams.entries()) {
+      if (key !== "id" && key !== "family" && key !== "demo") params[key] = value;
+    }
+    const forceDemo = env.DATA_MODE === "mock" || url.searchParams.get("demo") === "1";
+    const ctx = {
+      env,
+      fetchRealtime: async routeId => {
+        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(routeId)) return null;
+        const spec = { id: routeId, type: "realtime", path: `/api/v1/routes/${encodeURIComponent(routeId)}/realtime`, ttl: 5 };
+        const resolved = await resolveTransit(spec, env, forceDemo || routeId.startsWith("DEMO"));
+        return resolved.status === 200 ? resolved.body : null;
+      }
+    };
+    const rendered = await renderWidget(id, family, params, ctx);
+    if (rendered.error) return result({ error: rendered.error }, rendered.status);
+    return result(rendered.payload, rendered.status);
+  }
+  if (url.pathname === "/api/widgets/v1/action") {
+    if (request.method !== "POST") return result({ error: "請使用 POST 方法。" }, 405);
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return result({ error: "Invalid JSON body." }, 400);
+    }
+    const actionResult = await handleWidgetAction(body, { env });
+    if (actionResult.error) return result({ error: actionResult.error }, actionResult.status);
+    return result(actionResult.payload, actionResult.status);
+  }
+  return result({ error: "找不到小工具 API 路徑。" }, 404);
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env = {}) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (url.pathname.startsWith("/api/widgets/")) {
+      return handleWidgets(request, url, env);
+    }
     if (request.method !== "GET") return result({ error: "請使用 GET 方法。" }, 405);
     const spec = parse(url);
     if (!spec) return result({ error: "查詢項目或參數不正確。" }, 400);
 
     // Fallback only for temporary failures, not for legitimate no-results responses.
     const forceMock = env.DATA_MODE === "mock" || url.searchParams.get("demo") === "1" || spec.id?.startsWith("DEMO");
-    if (!forceMock) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
-      try {
-        const upstreamBase = (env.UPSTREAM_BASE?.trim() || DEFAULT_UPSTREAM_BASE).replace(/\/+$/, "");
-        const response = await fetch(upstreamBase + spec.path, {
-          headers: { Accept: "application/json" },
-          redirect: "manual",
-          signal: controller.signal,
-          ...(spec.ttl ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200": spec.ttl, "201-599": 0 } } } : {})
-        });
-        if (response.ok) {
-          const data = liveData(spec, await response.json());
-          if (data !== null) return result({ source: "live", data });
-        }
-        if (response.status === 404) return result({ error: "找不到公車資料。" }, 404);
-        console.warn("Transit upstream response unavailable", { endpoint: spec.type, status: response.status });
-      } catch (error) {
-        console.warn("Transit upstream request failed", { endpoint: spec.type, error: error.name });
-      } finally {
-        clearTimeout(timeout);
-      }
-      if (env.DATA_MODE === "live") return result({ error: "暫時無法取得即時公車資料。" }, 502);
-    }
-    const data = demo(spec);
-    return data === null ? result({ error: "暫時無法取得這條路線的即時資料。" }, 502) :
-      result({ source: "mock", data });
+    const resolved = await resolveTransit(spec, env, forceMock);
+    return result(resolved.body, resolved.status);
   }
 };

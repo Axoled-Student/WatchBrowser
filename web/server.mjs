@@ -73,6 +73,7 @@ function createAssetsFetcher(publicDir) {
 
 export function createNodeServer(options = {}) {
   const publicDir = options.publicDir ?? DEFAULT_PUBLIC_DIR;
+  const delayMs = Number(options.delayMs ?? process.env.DELAY_MS ?? 0);
   const env = {
     DATA_MODE: options.dataMode ?? process.env.DATA_MODE ?? "auto",
     UPSTREAM_BASE: options.upstreamBase ?? process.env.UPSTREAM_BASE ?? "https://bus.avianjay.sbs",
@@ -81,13 +82,22 @@ export function createNodeServer(options = {}) {
 
   return http.createServer(async (req, res) => {
     try {
+      if (delayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
       const host = req.headers.host || "localhost";
       const url = new URL(req.url || "/", `http://${host}`);
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers)) {
         if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
       }
-      const request = new Request(url, { method: req.method, headers });
+      let body;
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        if (chunks.length > 0) body = Buffer.concat(chunks);
+      }
+      const request = new Request(url, { method: req.method, headers, body });
       const response = await worker.fetch(request, env);
       const resHeaders = Object.fromEntries(response.headers.entries());
       res.writeHead(response.status, resHeaders);

@@ -1,0 +1,187 @@
+const DEFAULT_STOPS = [
+  { routeId: "TXG4030", pathId: "0", stopId: "21815", routeName: "綠3", stopName: "臺中高工" },
+  { routeId: "TXG73", pathId: "1", stopId: "21938", routeName: "73", stopName: "臺中高工" }
+];
+
+export const meta = {
+  id: "next-departure",
+  name: "下一班公車",
+  description: "同時追蹤兩條常用路線的下一班到站倒數，適合智慧堆疊矩形卡片。",
+  families: [
+    "accessoryRectangular",
+    "accessoryCircular",
+    "accessoryCorner",
+    "accessoryInline"
+  ],
+  configParams: [
+    { key: "stops", label: "路線列表 (routeId:pathId:stopId:name,...)", default: "" }
+  ]
+};
+
+function parseStops(raw) {
+  if (!raw || typeof raw !== "string") return DEFAULT_STOPS;
+  const parsed = raw
+    .split(",")
+    .map(part => part.trim())
+    .filter(Boolean)
+    .map(part => {
+      const [routeId, pathId = "0", stopId = "", routeName] = part.split(":");
+      if (!routeId || !stopId) return null;
+      return { routeId, pathId, stopId, routeName: routeName || routeId, stopName: "" };
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+  return parsed.length > 0 ? parsed : DEFAULT_STOPS;
+}
+
+function findEta(realtimeData, pathId, stopId) {
+  const paths = realtimeData?.paths;
+  if (!Array.isArray(paths)) return null;
+  const path = paths.find(p => String(p.pathid) === String(pathId)) ?? paths[0];
+  const stop = path?.stops?.find(s => String(s.stopid) === String(stopId)) ?? path?.stops?.[0];
+  if (!stop) return null;
+  return {
+    eta: typeof stop.eta === "number" ? Math.max(0, Math.round(stop.eta)) : null,
+    message: stop.message ? String(stop.message) : null
+  };
+}
+
+function compactEta(eta, message) {
+  if (typeof eta !== "number") return message || "—";
+  if (eta <= 0) return "進站中";
+  if (eta < 60) return "即將";
+  return `${Math.ceil(eta / 60)}分`;
+}
+
+function etaColor(eta) {
+  if (typeof eta !== "number") return "secondary";
+  if (eta <= 60) return "red";
+  if (eta <= 180) return "orange";
+  return "cyan";
+}
+
+export async function render(params = {}, family = "accessoryRectangular", ctx = {}) {
+  const now = ctx.now ? new Date(ctx.now) : new Date();
+  const stops = parseStops(params.stops);
+
+  const resolved = await Promise.all(
+    stops.map(async (stop, idx) => {
+      let result = null;
+      if (ctx.fetchRealtime) {
+        const res = await ctx.fetchRealtime(stop.routeId);
+        result = findEta(res?.data, stop.pathId, stop.stopId);
+      }
+      const eta = result?.eta ?? (180 + idx * 180);
+      const message = result?.message ?? null;
+      const arrivalDate = typeof eta === "number" && eta > 0
+        ? new Date(now.getTime() + eta * 1000)
+        : null;
+      return { ...stop, eta, message, arrivalDate };
+    })
+  );
+
+  const soonest = [...resolved].sort((a, b) => (a.eta ?? 99999) - (b.eta ?? 99999))[0];
+  let view;
+
+  if (family === "accessoryInline") {
+    view = {
+      type: "hstack",
+      spacing: 4,
+      children: [
+        { type: "symbol", name: "tram.fill" },
+        { type: "text", text: `${soonest.routeName} ${compactEta(soonest.eta, soonest.message)}` }
+      ]
+    };
+  } else if (family === "accessoryCircular") {
+    view = {
+      type: "vstack",
+      alignment: "center",
+      spacing: 1,
+      children: [
+        { type: "text", text: soonest.routeName, font: "caption2", weight: "bold", color: "cyan", accentable: true },
+        { type: "text", text: compactEta(soonest.eta, soonest.message), font: "headline", weight: "bold", color: etaColor(soonest.eta) }
+      ]
+    };
+  } else if (family === "accessoryCorner") {
+    view = {
+      type: "widgetLabel",
+      label: `${soonest.routeName} 下一班`,
+      child: {
+        type: "text",
+        text: compactEta(soonest.eta, soonest.message),
+        font: "title3",
+        weight: "bold",
+        color: etaColor(soonest.eta),
+        accentable: true
+      }
+    };
+  } else {
+    view = {
+      type: "vstack",
+      alignment: "leading",
+      spacing: 3,
+      children: [
+        {
+          type: "hstack",
+          spacing: 4,
+          children: [
+            { type: "symbol", name: "clock.arrow.circlepath", font: "caption2", color: "cyan", accentable: true },
+            { type: "text", text: "下一班公車", font: "caption", weight: "semibold", color: "secondary" },
+            { type: "spacer" },
+            { type: "text", text: stops[0]?.stopName || "", font: "caption2", color: "secondary", lineLimit: 1 }
+          ]
+        },
+        ...resolved.slice(0, 2).map(item => ({
+          type: "hstack",
+          spacing: 6,
+          children: [
+            {
+              type: "text",
+              text: item.routeName,
+              font: "headline",
+              weight: "bold",
+              color: "white",
+              lineLimit: 1
+            },
+            { type: "spacer" },
+            item.arrivalDate
+              ? {
+                  type: "date",
+                  style: "timer",
+                  date: item.arrivalDate.toISOString(),
+                  font: "headline",
+                  weight: "semibold",
+                  design: "rounded",
+                  monospacedDigit: true,
+                  color: etaColor(item.eta),
+                  accentable: true
+                }
+              : {
+                  type: "text",
+                  text: compactEta(item.eta, item.message),
+                  font: "headline",
+                  weight: "semibold",
+                  color: etaColor(item.eta)
+                }
+          ]
+        }))
+      ]
+    };
+  }
+
+  const reloadAfter = new Date(now.getTime() + 5 * 60_000).toISOString();
+  return {
+    version: 1,
+    widgetId: meta.id,
+    family,
+    reloadAfter,
+    deepLink: "watchbrowser://open?app=bus",
+    entries: [
+      {
+        date: now.toISOString(),
+        relevance: typeof soonest.eta === "number" && soonest.eta <= 300 ? 0.9 : 0.6,
+        view
+      }
+    ]
+  };
+}

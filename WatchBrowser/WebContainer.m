@@ -12,6 +12,11 @@
 + (id)pageWorld;
 - (void)setNavigationDelegate:(id)delegate;
 - (id)scrollView;
+- (void)setOpaque:(BOOL)opaque;
+- (void)setBackgroundColor:(id)color;
+- (void)setUnderPageBackgroundColor:(id)color;
+- (void)setAlpha:(CGFloat)alpha;
++ (id)blackColor;
 - (void)setContentInsetAdjustmentBehavior:(NSInteger)behavior;
 - (void)setBouncesZoom:(BOOL)bouncesZoom;
 - (void)setMinimumZoomScale:(CGFloat)scale;
@@ -52,6 +57,27 @@ static void DisableDoubleTapAndZoomGestures(id view) {
     if ([view respondsToSelector:@selector(subviews)]) {
         for (id child in [view subviews]) {
             DisableDoubleTapAndZoomGestures(child);
+        }
+    }
+}
+
+static void ApplyDarkBackground(id webView) {
+    if (!webView) return;
+    Class colorClass = NSClassFromString(@"UIColor");
+    id black = [colorClass respondsToSelector:@selector(blackColor)] ? [colorClass blackColor] : nil;
+    if ([webView respondsToSelector:@selector(setOpaque:)]) {
+        [webView setOpaque:NO];
+    }
+    if (black) {
+        if ([webView respondsToSelector:@selector(setBackgroundColor:)]) {
+            [webView setBackgroundColor:black];
+        }
+        if ([webView respondsToSelector:@selector(setUnderPageBackgroundColor:)]) {
+            [webView setUnderPageBackgroundColor:black];
+        }
+        id scrollView = [webView respondsToSelector:@selector(scrollView)] ? [webView scrollView] : nil;
+        if (scrollView && [scrollView respondsToSelector:@selector(setBackgroundColor:)]) {
+            [scrollView setBackgroundColor:black];
         }
     }
 }
@@ -120,6 +146,7 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 @interface WebContainerDelegate : NSObject
 @property(nonatomic, strong) NSURL *startURL;
 @property(nonatomic, copy) void (^onStatus)(NSString *);
+@property(nonatomic, copy) void (^onLoading)(BOOL);
 @property(nonatomic, copy) void (^onMessage)(NSString *, NSDictionary *, WatchBridgeReply);
 @end
 
@@ -133,27 +160,44 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
     NSURLResponse *response = [navigation response];
     BOOL allowed = SameOrigin(response.URL, self.startURL);
     if ([navigation isForMainFrame] && !allowed) {
+        if (self.onLoading) self.onLoading(NO);
         self.onStatus(@"此網頁重新導向至其他網站。");
     }
     decision(allowed ? 1 : 0);
 }
 
+- (void)webView:(id)webView didStartProvisionalNavigation:(id)navigation {
+    ApplyDarkBackground(webView);
+    if ([webView respondsToSelector:@selector(setAlpha:)]) {
+        [webView setAlpha:0.0];
+    }
+    if (self.onLoading) self.onLoading(YES);
+}
+
 - (void)webView:(id)webView didFinishNavigation:(id)navigation {
     DisableWebViewZoom(webView);
+    ApplyDarkBackground(webView);
+    if ([webView respondsToSelector:@selector(setAlpha:)]) {
+        [webView setAlpha:1.0];
+    }
+    if (self.onLoading) self.onLoading(NO);
     self.onStatus(nil);
 }
 
 - (void)webView:(id)webView didFailProvisionalNavigation:(id)navigation withError:(NSError *)error {
     if (error.code != NSURLErrorCancelled || ![error.domain isEqualToString:NSURLErrorDomain]) {
+        if (self.onLoading) self.onLoading(NO);
         self.onStatus(@"無法載入網頁。");
     }
 }
 
 - (void)webView:(id)webView didFailNavigation:(id)navigation withError:(NSError *)error {
+    if (self.onLoading) self.onLoading(NO);
     self.onStatus(@"無法載入網頁。");
 }
 
 - (void)webViewWebContentProcessDidTerminate:(id)webView {
+    if (self.onLoading) self.onLoading(NO);
     self.onStatus(@"網頁內容已停止執行。");
 }
 
@@ -176,6 +220,7 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 
 NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
                            void (^onStatus)(NSString *),
+                           void (^onLoading)(BOOL),
                            void (^onMessage)(NSString *, NSDictionary *, WatchBridgeReply)) {
     static void *webKit;
     if (!webKit) {
@@ -188,6 +233,7 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     Class worldClass = NSClassFromString(@"WKContentWorld");
     if (!webKit || !viewClass || ![webClass isSubclassOfClass:viewClass] ||
         !configuration || !scriptClass || !worldClass) {
+        if (onLoading) onLoading(NO);
         onStatus(@"此手錶無法使用網頁引擎。");
         return nil;
     }
@@ -195,12 +241,14 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     id config = [configuration new];
     id controller = [config userContentController];
     if (![controller respondsToSelector:@selector(addScriptMessageHandlerWithReply:contentWorld:name:)]) {
+        if (onLoading) onLoading(NO);
         onStatus(@"此網頁引擎版本不支援手錶功能。");
         return nil;
     }
     WebContainerDelegate *delegate = [WebContainerDelegate new];
     delegate.startURL = startURL;
     delegate.onStatus = onStatus;
+    delegate.onLoading = onLoading;
     delegate.onMessage = onMessage;
     id script = [[scriptClass alloc] initWithSource:bridgeScript injectionTime:0 forMainFrameOnly:YES];
     [controller addUserScript:script];
@@ -210,6 +258,7 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
 
     NSObject *webView = [[webClass alloc] initWithFrame:CGRectZero configuration:config];
     if (!webView) {
+        if (onLoading) onLoading(NO);
         onStatus(@"無法開啟網頁檢視。");
         return nil;
     }
@@ -217,10 +266,23 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     if ([scrollView respondsToSelector:@selector(setContentInsetAdjustmentBehavior:)]) {
         [scrollView setContentInsetAdjustmentBehavior:2];
     }
+    ApplyDarkBackground(webView);
+    if ([webView respondsToSelector:@selector(setAlpha:)]) {
+        [webView setAlpha:0.0];
+    }
     DisableWebViewZoom(webView);
     [webView setNavigationDelegate:delegate];
+    if (onLoading) onLoading(YES);
     [webView loadRequest:[NSURLRequest requestWithURL:startURL]];
     return webView;
+}
+
+void RevealWebContainer(NSObject *webView) {
+    if (!webView) return;
+    ApplyDarkBackground(webView);
+    if ([webView respondsToSelector:@selector(setAlpha:)]) {
+        [webView setAlpha:1.0];
+    }
 }
 
 void SendWebEvent(NSObject *webView, NSString *script) {
