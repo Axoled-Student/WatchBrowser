@@ -68,12 +68,16 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
         let params = WidgetClient.parseParamsQuery(configuration.paramsQuery)
         let family = Self.familyName(context.family)
 
-        if let result = await WidgetClient.fetchRender(
+        async let catalogTask = WidgetClient.fetchCatalog(baseURL: baseURL)
+        let renderResult = await WidgetClient.fetchRender(
             baseURL: baseURL,
             widgetId: widgetId,
             family: family,
             params: params
-        ) {
+        )
+        _ = await catalogTask
+
+        if let result = renderResult {
             let entries = result.response.entries.map { item in
                 ServerWidgetEntry(
                     date: item.date,
@@ -101,7 +105,8 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
     }
 
     func recommendations() -> [AppIntentRecommendation<ServerWidgetConfigIntent>] {
-        WidgetClient.fallbackCatalog.map { item in
+        let catalog = WidgetClient.loadCachedCatalog() ?? WidgetClient.fallbackCatalog
+        return catalog.map { item in
             let entity = ServerWidgetEntity(id: item.id, name: item.name, subtitle: item.description)
             return AppIntentRecommendation(
                 intent: ServerWidgetConfigIntent(widget: entity),

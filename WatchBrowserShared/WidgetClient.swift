@@ -209,7 +209,7 @@ enum WidgetClient {
         return images
     }
 
-    private static func loadCachedCatalog() -> [WidgetDescriptor]? {
+    static func loadCachedCatalog() -> [WidgetDescriptor]? {
         guard let data = loadCache(name: "catalog.json"),
               let decoded = try? WidgetDateCodec.makeDecoder().decode(WidgetCatalogResponse.self, from: data),
               !decoded.widgets.isEmpty else {
