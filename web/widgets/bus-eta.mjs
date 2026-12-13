@@ -224,6 +224,13 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
       relevance: etaSec === 0 ? 1.0 : 0.3,
       view: buildView(family, info, null, etaSec, isMock)
     });
+    if (etaSec === 0) {
+      entries.push({
+        date: new Date(now.getTime() + 60_000).toISOString(),
+        relevance: 0.2,
+        view: buildView(family, { ...info, message: "待更新" }, null, null, isMock)
+      });
+    }
   }
 
   const reloadMinutes = typeof etaSec === "number" && etaSec <= 300 ? 3 : 5;
