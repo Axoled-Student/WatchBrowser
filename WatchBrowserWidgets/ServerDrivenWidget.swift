@@ -41,7 +41,8 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
             widgetId: widgetId,
             family: Self.familyName(context.family),
             params: params
-        ), let first = result.response.entries.first {
+        ), !(result.isStale && Self.isExpired(result.response)),
+           let first = result.response.entries.first {
             return ServerWidgetEntry(
                 date: first.date,
                 relevance: first.relevance.map { TimelineEntryRelevance(score: Float($0)) },
@@ -78,6 +79,16 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
         _ = await catalogTask
 
         if let result = renderResult {
+            if result.isStale && Self.isExpired(result.response) {
+                let staleFallback = Self.fallbackEntry(
+                    widgetId: widgetId,
+                    family: context.family,
+                    title: configuration.widget?.name ?? "WatchBrowser",
+                    subtitle: "資料已過期 · 離線",
+                    serverURL: configuration.serverURL
+                )
+                return Timeline(entries: [staleFallback], policy: .after(Date().addingTimeInterval(5 * 60)))
+            }
             let entries = result.response.entries.map { item in
                 ServerWidgetEntry(
                     date: item.date,
@@ -90,7 +101,7 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
                     images: result.images
                 )
             }
-            let reloadDate = result.response.reloadAfter ?? Date().addingTimeInterval(5 * 60)
+            let reloadDate = max(result.response.reloadAfter ?? Date().addingTimeInterval(5 * 60), Date().addingTimeInterval(60))
             return Timeline(entries: entries, policy: .after(reloadDate))
         }
 
@@ -113,6 +124,11 @@ struct ServerWidgetProvider: AppIntentTimelineProvider {
                 description: item.name
             )
         }
+    }
+
+    private static func isExpired(_ response: WidgetRenderResponse, now: Date = Date()) -> Bool {
+        let expiry = response.reloadAfter ?? response.entries.map(\.date).max() ?? .distantPast
+        return expiry < now
     }
 
     private static func familyName(_ family: WidgetFamily) -> String {

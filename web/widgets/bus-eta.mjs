@@ -212,6 +212,12 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
       relevance: 1.0,
       view: buildView(family, info, null, 0, isMock)
     });
+    // Mark stale 60s after arrival so "進站" does not linger indefinitely
+    entries.push({
+      date: new Date(arrivalDate.getTime() + 60_000).toISOString(),
+      relevance: 0.2,
+      view: buildView(family, { ...info, message: "待更新" }, null, null, isMock)
+    });
   } else {
     entries.push({
       date: now.toISOString(),
