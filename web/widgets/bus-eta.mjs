@@ -195,7 +195,8 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
   }
 
   const info = { routeId, pathId, stopId, routeName, stopName, directionName, message };
-  const deepLink = `watchbrowser://open?app=bus&route=${encodeURIComponent(routeId)}&path=${encodeURIComponent(pathId)}&stop=${encodeURIComponent(stopId)}`;
+  const routeNameParam = routeName ? `&routeName=${encodeURIComponent(routeName)}` : "";
+  const deepLink = `watchbrowser://open?app=bus&route=${encodeURIComponent(routeId)}&path=${encodeURIComponent(pathId)}&stop=${encodeURIComponent(stopId)}${routeNameParam}`;
 
   const entries = [];
   if (typeof etaSec === "number" && etaSec > 0) {

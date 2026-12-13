@@ -271,6 +271,10 @@ test("widgets v1 catalog, render across all 4 watchOS families, schema validatio
       assert.equal(payload.version, 1);
       assert.equal(payload.family, family);
       assert.ok(payload.entries.length >= 1);
+      if (widget.id === "bus-eta") {
+        assert.match(payload.deepLink, /[?&]routeName=/);
+        assert.equal(new URL(payload.deepLink).searchParams.get("routeName"), "綠3");
+      }
     }
   }
 
