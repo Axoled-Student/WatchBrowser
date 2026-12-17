@@ -179,10 +179,27 @@ enum WidgetClient {
                 continue
             }
             do {
-                let (data, response) = try await session.data(from: target)
-                if let http = response as? HTTPURLResponse,
-                   (200..<300).contains(http.statusCode),
-                   data.count <= maxImageBytes {
+                let (bytes, response) = try await session.bytes(from: target)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode) else {
+                    continue
+                }
+                if response.expectedContentLength > Int64(maxImageBytes) {
+                    continue
+                }
+                var data = Data()
+                if response.expectedContentLength > 0 {
+                    data.reserveCapacity(Int(response.expectedContentLength))
+                }
+                var exceeded = false
+                for try await byte in bytes {
+                    data.append(byte)
+                    if data.count > maxImageBytes {
+                        exceeded = true
+                        break
+                    }
+                }
+                if !exceeded {
                     saveCache(data: data, name: cacheName)
                     images[raw] = data
                 }
