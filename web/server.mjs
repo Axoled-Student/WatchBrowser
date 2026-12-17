@@ -23,7 +23,7 @@ const MIME_TYPES = {
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  "Content-Security-Policy": "default-src 'self'; style-src 'self' 'sha256-XZ0DtAHhFGw96dU8rOuBITRR39XPw7lD9ijGTNn4xTw='; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 };
 
 function createAssetsFetcher(publicDir) {
@@ -71,8 +71,31 @@ function createAssetsFetcher(publicDir) {
   };
 }
 
+const MAX_BODY_BYTES = 64 * 1024;
+
+class PayloadTooLargeError extends Error {}
+
+async function readRequestBody(req, maxBytes = MAX_BODY_BYTES) {
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new PayloadTooLargeError("Payload Too Large");
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw new PayloadTooLargeError("Payload Too Large");
+    }
+    chunks.push(chunk);
+  }
+  return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+}
+
 export function createNodeServer(options = {}) {
   const publicDir = options.publicDir ?? DEFAULT_PUBLIC_DIR;
+  const delayMs = Number(options.delayMs ?? process.env.DELAY_MS ?? 0);
+  const maxBodyBytes = Number(options.maxBodyBytes ?? MAX_BODY_BYTES);
   const env = {
     DATA_MODE: options.dataMode ?? process.env.DATA_MODE ?? "auto",
     UPSTREAM_BASE: options.upstreamBase ?? process.env.UPSTREAM_BASE ?? "https://bus.avianjay.sbs",
@@ -81,13 +104,35 @@ export function createNodeServer(options = {}) {
 
   return http.createServer(async (req, res) => {
     try {
+      if (delayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
       const host = req.headers.host || "localhost";
       const url = new URL(req.url || "/", `http://${host}`);
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers)) {
         if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
       }
-      const request = new Request(url, { method: req.method, headers });
+      let body;
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        if (!url.pathname.startsWith("/api/")) {
+          res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end("Method Not Allowed");
+          return;
+        }
+        try {
+          body = await readRequestBody(req, maxBodyBytes);
+        } catch (err) {
+          if (err instanceof PayloadTooLargeError) {
+            res.writeHead(413, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Payload Too Large");
+            req.destroy();
+            return;
+          }
+          throw err;
+        }
+      }
+      const request = new Request(url, { method: req.method, headers, body });
       const response = await worker.fetch(request, env);
       const resHeaders = Object.fromEntries(response.headers.entries());
       res.writeHead(response.status, resHeaders);

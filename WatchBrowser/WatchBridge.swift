@@ -7,11 +7,13 @@ private let log = Logger(subsystem: "xyz.598787.watchbrowser", category: "WatchB
 @MainActor
 final class WatchBridge: ObservableObject {
     @Published private(set) var webView: NSObject?
+    @Published private(set) var isLoading = true
     @Published private(set) var error: String?
     @Published var keyboard: KeyboardRequest?
     @Published private(set) var map: TransitMapData?
     private let sensors = WatchSensors()
     private var generation = UUID()
+    private var pendingDeepLink: [String: String]?
 
     struct KeyboardRequest: Identifiable {
         let id = UUID()
@@ -39,6 +41,7 @@ final class WatchBridge: ObservableObject {
             device: () => call('device'),
             map: (data = {}) => call('map', data),
             closeMap: () => call('closeMap'),
+            firstPaint: () => call('firstPaint'),
             addEventListener: (...args) => window.addEventListener(...args),
             removeEventListener: (...args) => window.removeEventListener(...args)
           }) });
@@ -51,12 +54,24 @@ final class WatchBridge: ObservableObject {
         finishKeyboard(nil)
         map = nil
         error = nil
+        isLoading = true
         webView = MakeWebContainer(url, Self.script) { [weak self] message in
             DispatchQueue.main.async {
                 guard let self, self.generation == current else { return }
                 self.error = message
-                if let message { log.error("WebKit: \(message, privacy: .private)") }
-                else { log.notice("HTTPS page loaded") }
+                if let message {
+                    self.isLoading = false
+                    log.error("WebKit: \(message, privacy: .private)")
+                } else {
+                    self.isLoading = false
+                    self.flushPendingDeepLink()
+                    log.notice("HTTPS page loaded")
+                }
+            }
+        } _: { [weak self] loading in
+            DispatchQueue.main.async {
+                guard let self, self.generation == current else { return }
+                self.isLoading = loading
             }
         } _: { [weak self] method, arguments, reply in
             guard let self, self.generation == current else { return reply(nil, "網頁已切換。") }
@@ -96,6 +111,11 @@ final class WatchBridge: ObservableObject {
         case "closeMap":
             closeMap()
             reply(true, nil)
+        case "firstPaint":
+            isLoading = false
+            if let webView { RevealWebContainer(webView) }
+            flushPendingDeepLink()
+            reply(true, nil)
         default: reply(nil, "不支援此手錶功能。")
         }
     }
@@ -118,5 +138,31 @@ final class WatchBridge: ObservableObject {
         guard let webView, delta.isFinite, delta != 0 else { return }
         log.notice("Crown delta: \(delta)")
         SendWebEvent(webView, "window.dispatchEvent(new CustomEvent('crown', {detail:{delta:\(delta)}}))")
+    }
+
+    func handleDeepLink(_ url: URL) {
+        guard url.scheme?.lowercased() == "watchbrowser",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        var payload: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            if let value = item.value {
+                payload[item.name] = value
+            }
+        }
+        if let host = components.host, !host.isEmpty {
+            payload["host"] = host
+        }
+        pendingDeepLink = payload
+        if !isLoading {
+            flushPendingDeepLink()
+        }
+    }
+
+    private func flushPendingDeepLink() {
+        guard let webView, let payload = pendingDeepLink,
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        pendingDeepLink = nil
+        SendWebEvent(webView, "window.dispatchEvent(new CustomEvent('deeplink', {detail:\(json)}))")
     }
 }

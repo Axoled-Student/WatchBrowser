@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct WatchBrowserApp: App {
@@ -33,13 +34,24 @@ private struct BrowserScreen: View {
                                           sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: false)
                     .onChange(of: crown) { old, new in bridge.crownDelta(new - old) }
             }
-            if bridge.webView == nil || bridge.error != nil {
-                VStack(spacing: 6) {
-                    Text(bridge.error ?? "載入中…")
-                        .font(.footnote)
-                    if bridge.error != nil {
+            if bridge.webView == nil || bridge.isLoading || bridge.error != nil {
+                VStack(spacing: 8) {
+                    if let error = bridge.error {
+                        Text(error)
+                            .font(.footnote)
                         Button("重試") { bridge.load(url) }
                         Button("網站設定") { settings = true }
+                    } else {
+                        ProgressView()
+                            .tint(.white)
+                        Text(url.host ?? "載入中…")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text("載入中…")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 .multilineTextAlignment(.center)
@@ -64,6 +76,7 @@ private struct BrowserScreen: View {
         }
         .ignoresSafeArea(.container, edges: .all)
         .task { if bridge.webView == nil { bridge.load(url) } }
+        .onOpenURL { deepLink in bridge.handleDeepLink(deepLink) }
         .onChange(of: url) { _, next in bridge.load(next) }
         .onChange(of: phase, initial: true) { _, next in
             if next == .active { bridge.activate() }
@@ -97,29 +110,82 @@ private struct HostedWebView: _UIViewRepresentable {
 
 private struct WebsiteSettings: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(WidgetClient.widgetServerKey) private var widgetOverride = ""
     @State var current: String
+    @State private var widgetStatus: String?
+    @State private var testingWidgets = false
     let canReset: Bool
     let save: (String) -> Void
 
+    private var effectiveWidgetURL: URL {
+        BrowserConfig.httpsURL(widgetOverride) ?? BrowserConfig.httpsURL(current) ?? BrowserConfig.defaultURL
+    }
+
     var body: some View {
         ScrollView {
-            Text("網站設定").font(.headline)
-            TextField("https://... 或 http://192.168.x.x:8787", text: $current)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("開啟") {
-                guard let url = BrowserConfig.httpsURL(current) else { return }
-                save(url.absoluteString)
-                dismiss()
-            }
-            .disabled(BrowserConfig.httpsURL(current) == nil)
-            if canReset {
-                Button("恢復預設網址") {
-                    save("")
+            VStack(spacing: 8) {
+                Text("網站設定").font(.headline)
+                TextField("https://... 或 http://192.168.x.x:8787", text: $current)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("開啟") {
+                    guard let url = BrowserConfig.httpsURL(current) else { return }
+                    save(url.absoluteString)
+                    WidgetCenter.shared.reloadAllTimelines()
                     dismiss()
                 }
+                .disabled(BrowserConfig.httpsURL(current) == nil)
+                if canReset {
+                    Button("恢復預設網址") {
+                        save("")
+                        WidgetCenter.shared.reloadAllTimelines()
+                        dismiss()
+                    }
+                }
+
+                Divider().padding(.vertical, 4)
+                Text("小工具 (Widgets)").font(.headline)
+                TextField("留空則使用網站網址", text: $widgetOverride)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button(testingWidgets ? "測試中…" : "測試小工具連線") {
+                    testingWidgets = true
+                    widgetStatus = nil
+                    let target = effectiveWidgetURL
+                    Task {
+                        let catalog = await WidgetClient.fetchCatalog(baseURL: target)
+                        let firstId = catalog.first?.id ?? "bus-eta"
+                        let rendered = await WidgetClient.fetchRender(
+                            baseURL: target,
+                            widgetId: firstId,
+                            family: "accessoryRectangular"
+                        )
+                        await MainActor.run {
+                            testingWidgets = false
+                            if let rendered, !rendered.isStale {
+                                widgetStatus = "連線成功：\(catalog.count) 個小工具（\(firstId) \(rendered.response.entries.count) 筆）"
+                            } else if rendered != nil {
+                                widgetStatus = "使用快取（離線）"
+                            } else {
+                                widgetStatus = "無法連線至 \(target.host ?? target.absoluteString)"
+                            }
+                        }
+                    }
+                }
+                .disabled(testingWidgets)
+                if let widgetStatus {
+                    Text(widgetStatus)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                Button("重新整理小工具") {
+                    WidgetCenter.shared.reloadAllTimelines()
+                    widgetStatus = "已要求系統重新整理小工具"
+                }
+
+                Button("取消", role: .cancel) { dismiss() }
             }
-            Button("取消", role: .cancel) { dismiss() }
         }
     }
 }

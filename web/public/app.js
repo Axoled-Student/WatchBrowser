@@ -34,4 +34,18 @@ bridge?.addEventListener("crown", event => {
     haptic("click");
   }
 });
+bridge?.addEventListener("deeplink", event => {
+  const detail = event.detail || {};
+  const target = detail.app || (typeof detail.path === "string" && detail.path.includes("bus") ? "bus" : null);
+  if (target === "bus") {
+    document.body.dataset.app = apps[0].theme;
+    apps[0].open(detail);
+  } else if (target === "diag") {
+    document.body.dataset.app = apps[1].theme;
+    apps[1].open();
+  } else if (detail.path === "/") {
+    launcher();
+  }
+});
 launcher();
+requestAnimationFrame(() => bridge?.firstPaint?.().catch?.(() => {}));
