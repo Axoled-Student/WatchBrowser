@@ -297,3 +297,31 @@ test("widgets v1 catalog, render across all 4 watchOS families, schema validatio
   assert.equal(postJson.ok, true);
   assert.equal(postJson.reload, true);
 });
+
+test("next-departure marks arriving buses stale 60s after arrival so compact layouts advance", async () => {
+  const { render } = await import("./widgets/next-departure.mjs");
+  const now = "2026-12-10T10:00:00.000Z";
+  const payload = await render(
+    { stops: "R1:0:S1:綠3,R2:1:S2:73" },
+    "accessoryInline",
+    {
+      now,
+      fetchRealtime: async routeId => ({
+        data: {
+          paths: [
+            {
+              pathid: routeId === "R1" ? "0" : "1",
+              stops: [{ stopid: routeId === "R1" ? "S1" : "S2", eta: routeId === "R1" ? 60 : 300 }]
+            }
+          ]
+        }
+      })
+    }
+  );
+  const texts = payload.entries.map(e => ({ date: e.date, text: e.view.children[1].text }));
+  assert.equal(texts[0].text, "綠3 1分");
+  assert.equal(texts[1].date, "2026-12-10T10:01:00.000Z");
+  assert.equal(texts[1].text, "綠3 進站中");
+  assert.equal(texts[2].date, "2026-12-10T10:02:00.000Z");
+  assert.equal(texts[2].text, "73 3分");
+});

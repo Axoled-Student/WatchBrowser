@@ -67,10 +67,11 @@ function stateAt(item, atMs) {
   if (remainingSec > 0) {
     return { ...item, eta: remainingSec };
   }
+  const arriving = remainingSec > -60;
   return {
     ...item,
-    eta: remainingSec >= -60 ? 0 : null,
-    message: remainingSec >= -60 ? "進站中" : "待更新",
+    eta: arriving ? 0 : null,
+    message: arriving ? "進站中" : "待更新",
     arrivalDate: null
   };
 }
@@ -180,7 +181,7 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
       const result = findEta(res?.data, stop.pathId, stop.stopId);
       const eta = typeof result?.eta === "number" ? result.eta : null;
       const message = result?.message ?? (eta === null ? "無資料" : null);
-      const arrivalDate = typeof eta === "number" && eta > 0
+      const arrivalDate = typeof eta === "number" && eta >= 0
         ? new Date(now.getTime() + eta * 1000)
         : null;
       return { ...stop, eta, message, arrivalDate };
@@ -189,8 +190,12 @@ export async function render(params = {}, family = "accessoryRectangular", ctx =
 
   const timestamps = new Set([now.getTime()]);
   for (const item of resolved.slice(0, 2)) {
-    if (item.arrivalDate && item.arrivalDate.getTime() > now.getTime()) {
-      timestamps.add(item.arrivalDate.getTime());
+    if (item.arrivalDate) {
+      const arrivalMs = item.arrivalDate.getTime();
+      if (arrivalMs > now.getTime()) {
+        timestamps.add(arrivalMs);
+      }
+      timestamps.add(arrivalMs + 60_000);
     }
   }
   const sortedTimes = [...timestamps].sort((a, b) => a - b);
