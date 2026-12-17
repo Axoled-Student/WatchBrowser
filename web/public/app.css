@@ -19,7 +19,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 
 body[data-watch]::before {
   content: "";
@@ -123,6 +123,7 @@ button, input, select, textarea {
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+  touch-action: manipulation;
 }
 button {
   text-align: left;

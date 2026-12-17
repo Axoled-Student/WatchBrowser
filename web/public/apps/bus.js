@@ -347,6 +347,10 @@ export function createBusApp(back) {
 
         const row = element("div", null, "stop-row");
         row.append(badge, main, star);
+        if (route.focusStopId != null && String(stop.stopid) === String(route.focusStopId)) {
+          route.focusStopId = null;
+          requestAnimationFrame(() => row.scrollIntoView({ block: "center" }));
+        }
         list.append(row);
         return { stop, badge, plates };
       });
@@ -582,5 +586,16 @@ export function createBusApp(back) {
     load();
   }
 
-  return home;
+  return function open(params) {
+    if (params && typeof params === "object" && params.route) {
+      routeDetails({
+        routeid: params.route,
+        pathid: params.path,
+        focusStopId: params.stop,
+        name: params.routeName || params.route
+      }, home);
+      return;
+    }
+    home();
+  };
 }

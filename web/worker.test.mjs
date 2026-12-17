@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import worker from "./worker.mjs";
+import { createNodeServer } from "./server.mjs";
+import { WIDGET_FAMILIES, validateRenderResponse } from "./widgets/registry.mjs";
 import { pollETAs } from "./public/apps/eta-poll.js";
 import { etaTier, findStopETA, formatETA, importYABusFavorites, readFavorites, routeBadgeLines, saveFavorites } from "./public/apps/favorites.js";
 
@@ -204,4 +206,122 @@ test("imports YABus v2 groups locally without duplicating route and boarding fav
     payload: { groups: { 通勤: [boarding, route], 常用: [boarding, { type: "station", stationId: "1" }] } } });
   assert.deepEqual(items.map(item => item.key), ["stop:TXG4030:0:21815", "route:TXG73"]);
   assert.throws(() => importYABusFavorites({ schema_version: 1, payload: { groups: {} } }));
+});
+
+test("standalone Node server serves static assets, blocks traversal, and proxies API routes", async () => {
+  const server = createNodeServer({ dataMode: "mock" });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get("content-type"), /text\/html/);
+    assert.equal(htmlRes.headers.get("x-content-type-options"), "nosniff");
+    assert.match(htmlRes.headers.get("content-security-policy"), /style-src 'self' 'sha256-XZ0DtAHhFGw96dU8rOuBITRR39XPw7lD9ijGTNn4xTw='/);
+    const html = await htmlRes.text();
+    assert.match(html, /maximum-scale=1,user-scalable=no/);
+    assert.match(html, /meta name="color-scheme" content="dark"/);
+    assert.match(html, /html,body\{background:#000/);
+
+    const apiRes = await fetch(`${base}/api/routes?query=307&demo=1`);
+    assert.equal(apiRes.status, 200);
+    const apiJson = await apiRes.json();
+    assert.equal(apiJson.source, "mock");
+    assert.equal(apiJson.data[0].route_name, "307");
+
+    const catalogRes = await fetch(`${base}/api/widgets/v1/catalog`);
+    assert.equal(catalogRes.status, 200);
+    const catalog = await catalogRes.json();
+    assert.equal(catalog.version, 1);
+    assert.ok(catalog.widgets.some(w => w.id === "bus-eta"));
+
+    const actionRes = await fetch(`${base}/api/widgets/v1/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ widgetId: "server-status", action: "ping" })
+    });
+    assert.equal(actionRes.status, 200);
+    const actionJson = await actionRes.json();
+    assert.equal(actionJson.ok, true);
+    assert.equal(actionJson.reload, true);
+
+    assert.equal((await fetch(`${base}/_headers`)).status, 404);
+    assert.equal((await fetch(`${base}/..%2Fworker.mjs`)).status, 403);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test("widgets v1 catalog, render across all 4 watchOS families, schema validation, and actions", async () => {
+  const catalogRes = await get("/api/widgets/v1/catalog");
+  assert.equal(catalogRes.status, 200);
+  const catalog = await catalogRes.json();
+  assert.equal(catalog.version, 1);
+  assert.ok(catalog.widgets.length >= 3);
+
+  for (const widget of catalog.widgets) {
+    for (const family of WIDGET_FAMILIES) {
+      const res = await get(`/api/widgets/v1/render?id=${widget.id}&family=${family}&demo=1`, { DATA_MODE: "mock" });
+      assert.equal(res.status, 200, `${widget.id} (${family}) failed`);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      const payload = await res.json();
+      const check = validateRenderResponse(payload);
+      assert.equal(check.valid, true, `${widget.id} (${family}) invalid: ${check.errors.join(", ")}`);
+      assert.equal(payload.version, 1);
+      assert.equal(payload.family, family);
+      assert.ok(payload.entries.length >= 1);
+      if (widget.id === "bus-eta") {
+        assert.match(payload.deepLink, /[?&]routeName=/);
+        assert.equal(new URL(payload.deepLink).searchParams.get("routeName"), "綠3");
+      }
+    }
+  }
+
+  assert.equal((await get("/api/widgets/v1/render")).status, 400);
+  assert.equal((await get("/api/widgets/v1/render?id=does-not-exist")).status, 404);
+  assert.equal((await get("/api/widgets/v1/render?id=bus-eta&family=invalidFamily&demo=1")).status, 400);
+  assert.equal((await get("/api/widgets/v1/action")).status, 405);
+
+  const invalid = validateRenderResponse({ version: 2, entries: [] });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.length >= 2);
+
+  const postAction = await worker.fetch(new Request("https://watch.test/api/widgets/v1/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ widgetId: "bus-eta", action: "refresh" })
+  }), { DATA_MODE: "mock" });
+  assert.equal(postAction.status, 200);
+  const postJson = await postAction.json();
+  assert.equal(postJson.ok, true);
+  assert.equal(postJson.reload, true);
+});
+
+test("next-departure marks arriving buses stale 60s after arrival so compact layouts advance", async () => {
+  const { render } = await import("./widgets/next-departure.mjs");
+  const now = "2026-12-10T10:00:00.000Z";
+  const payload = await render(
+    { stops: "R1:0:S1:綠3,R2:1:S2:73" },
+    "accessoryInline",
+    {
+      now,
+      fetchRealtime: async routeId => ({
+        data: {
+          paths: [
+            {
+              pathid: routeId === "R1" ? "0" : "1",
+              stops: [{ stopid: routeId === "R1" ? "S1" : "S2", eta: routeId === "R1" ? 60 : 300 }]
+            }
+          ]
+        }
+      })
+    }
+  );
+  const texts = payload.entries.map(e => ({ date: e.date, text: e.view.children[1].text }));
+  assert.equal(texts[0].text, "綠3 1分");
+  assert.equal(texts[1].date, "2026-12-10T10:01:00.000Z");
+  assert.equal(texts[1].text, "綠3 進站中");
+  assert.equal(texts[2].date, "2026-12-10T10:02:00.000Z");
+  assert.equal(texts[2].text, "73 3分");
 });

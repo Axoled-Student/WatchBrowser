@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://applewatch.598787.xyz/schemas/widgets-v1.json",
+  "title": "WatchBrowser Server-Driven Widget Render Response (v1)",
+  "type": "object",
+  "required": ["version", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "widgetId": { "type": "string" },
+    "family": {
+      "enum": [
+        "accessoryCircular",
+        "accessoryCorner",
+        "accessoryRectangular",
+        "accessoryInline"
+      ]
+    },
+    "reloadAfter": { "type": "string", "format": "date-time" },
+    "deepLink": { "type": "string" },
+    "containerBackground": { "type": "string" },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": ["date", "view"],
+        "additionalProperties": false,
+        "properties": {
+          "date": { "type": "string", "format": "date-time" },
+          "relevance": { "type": "number", "minimum": 0, "maximum": 1 },
+          "deepLink": { "type": "string" },
+          "containerBackground": { "type": "string" },
+          "view": { "$ref": "#/$defs/node" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "font": {
+      "enum": [
+        "largeTitle",
+        "title",
+        "title2",
+        "title3",
+        "headline",
+        "subheadline",
+        "body",
+        "callout",
+        "footnote",
+        "caption",
+        "caption2"
+      ]
+    },
+    "weight": {
+      "enum": [
+        "ultraLight",
+        "thin",
+        "light",
+        "regular",
+        "medium",
+        "semibold",
+        "bold",
+        "heavy",
+        "black"
+      ]
+    },
+    "design": {
+      "enum": ["default", "rounded", "monospaced", "serif"]
+    },
+    "alignment": {
+      "enum": [
+        "leading",
+        "center",
+        "trailing",
+        "top",
+        "bottom",
+        "topLeading",
+        "topTrailing",
+        "bottomLeading",
+        "bottomTrailing"
+      ]
+    },
+    "padding": {
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "top": { "type": "number", "minimum": 0 },
+            "bottom": { "type": "number", "minimum": 0 },
+            "leading": { "type": "number", "minimum": 0 },
+            "trailing": { "type": "number", "minimum": 0 },
+            "horizontal": { "type": "number", "minimum": 0 },
+            "vertical": { "type": "number", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "number", "minimum": 0 },
+        "height": { "type": "number", "minimum": 0 },
+        "minWidth": { "type": "number", "minimum": 0 },
+        "maxWidth": { "oneOf": [{ "type": "number", "minimum": 0 }, { "const": "infinity" }] },
+        "minHeight": { "type": "number", "minimum": 0 },
+        "maxHeight": { "oneOf": [{ "type": "number", "minimum": 0 }, { "const": "infinity" }] },
+        "alignment": { "$ref": "#/$defs/alignment" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": [
+            "vstack",
+            "hstack",
+            "zstack",
+            "spacer",
+            "text",
+            "date",
+            "symbol",
+            "image",
+            "gauge",
+            "progress",
+            "widgetLabel",
+            "button",
+            "toggle",
+            "link"
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/node" }
+        },
+        "child": { "$ref": "#/$defs/node" },
+        "label": {
+          "oneOf": [
+            { "type": "string" },
+            { "$ref": "#/$defs/node" }
+          ]
+        },
+        "text": { "type": "string" },
+        "font": { "$ref": "#/$defs/font" },
+        "fontSize": { "type": "number", "minimum": 6, "maximum": 72 },
+        "weight": { "$ref": "#/$defs/weight" },
+        "design": { "$ref": "#/$defs/design" },
+        "monospacedDigit": { "type": "boolean" },
+        "color": {
+          "type": "string",
+          "description": "Named color (primary, secondary, accent, red, orange, yellow, green, mint, teal, cyan, blue, indigo, purple, pink, white, gray, black, clear) or #RRGGBB / #RRGGBBAA"
+        },
+        "lineLimit": { "type": "integer", "minimum": 1 },
+        "minimumScaleFactor": { "type": "number", "minimum": 0.1, "maximum": 1 },
+        "alignment": { "$ref": "#/$defs/alignment" },
+        "spacing": { "type": "number", "minimum": 0 },
+        "minLength": { "type": "number", "minimum": 0 },
+        "date": { "type": "string", "format": "date-time" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "endDate": { "type": "string", "format": "date-time" },
+        "style": { "type": "string" },
+        "name": { "type": "string" },
+        "renderingMode": {
+          "enum": ["monochrome", "hierarchical", "palette", "multicolor"]
+        },
+        "url": { "type": "string", "format": "uri" },
+        "contentMode": { "enum": ["fit", "fill"] },
+        "value": { "type": "number" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "currentValueLabel": { "type": "string" },
+        "minimumValueLabel": { "type": "string" },
+        "maximumValueLabel": { "type": "string" },
+        "tint": { "type": "string" },
+        "symbol": { "type": "string" },
+        "action": { "type": "string" },
+        "actionParams": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "isOn": { "type": "boolean" },
+        "destination": { "type": "string" },
+        "padding": { "$ref": "#/$defs/padding" },
+        "frame": { "$ref": "#/$defs/frame" },
+        "background": { "type": "string" },
+        "cornerRadius": { "type": "number", "minimum": 0 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "accentable": { "type": "boolean" },
+        "privacySensitive": { "type": "boolean" }
+      }
+    }
+  }
+}
