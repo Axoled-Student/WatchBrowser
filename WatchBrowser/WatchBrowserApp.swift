@@ -15,6 +15,7 @@ private struct BrowserScreen: View {
     @StateObject private var bridge = WatchBridge()
     @AppStorage(BrowserConfig.overrideKey) private var override = ""
     @Environment(\.scenePhase) private var phase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var settings = false
     @State private var crown = 0.0
     @FocusState private var crownFocused: Bool
@@ -78,9 +79,26 @@ private struct BrowserScreen: View {
         .task { if bridge.webView == nil { bridge.load(url) } }
         .onOpenURL { deepLink in bridge.handleDeepLink(deepLink) }
         .onChange(of: url) { _, next in bridge.load(next) }
-        .onChange(of: phase, initial: true) { _, next in
-            if next == .active { bridge.activate() }
-            else if next == .background { bridge.deactivate() }
+        .onChange(of: phase, initial: true) { previous, next in
+            if next == .active {
+                bridge.activate()
+                if previous != .active && bridge.webView != nil {
+                    bridge.handleWake(fallbackURL: url)
+                    crownFocused = true
+                }
+            } else if next == .background {
+                bridge.deactivate()
+            } else if next == .inactive {
+                bridge.markInactive()
+            }
+        }
+        .onChange(of: isLuminanceReduced) { wasReduced, reduced in
+            if reduced {
+                bridge.markInactive()
+            } else if wasReduced && phase == .active {
+                bridge.handleWake(fallbackURL: url)
+                crownFocused = true
+            }
         }
         .onChange(of: bridge.webView, initial: true) { _, view in
             if view != nil { crownFocused = true }

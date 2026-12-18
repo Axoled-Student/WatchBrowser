@@ -4,6 +4,7 @@
 #import <objc/runtime.h>
 
 @interface NSObject (PrivateWebKit)
+- (instancetype)initWithFrame:(CGRect)frame;
 - (instancetype)initWithFrame:(CGRect)frame configuration:(id)configuration;
 - (instancetype)initWithSource:(NSString *)source injectionTime:(NSInteger)time forMainFrameOnly:(BOOL)only;
 - (id)userContentController;
@@ -16,7 +17,20 @@
 - (void)setBackgroundColor:(id)color;
 - (void)setUnderPageBackgroundColor:(id)color;
 - (void)setAlpha:(CGFloat)alpha;
+- (void)setHidden:(BOOL)hidden;
 + (id)blackColor;
+- (id)superview;
+- (void)removeFromSuperview;
+- (void)addSubview:(id)view;
+- (CGRect)frame;
+- (CGRect)bounds;
+- (void)setFrame:(CGRect)frame;
+- (void)setAutoresizingMask:(NSUInteger)mask;
+- (void)setNeedsLayout;
+- (void)layoutIfNeeded;
+- (void)setNeedsDisplay;
+- (NSURL *)URL;
+- (BOOL)isLoading;
 - (void)setContentInsetAdjustmentBehavior:(NSInteger)behavior;
 - (void)setBouncesZoom:(BOOL)bouncesZoom;
 - (void)setMinimumZoomScale:(CGFloat)scale;
@@ -147,6 +161,7 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 @property(nonatomic, strong) NSURL *startURL;
 @property(nonatomic, copy) void (^onStatus)(NSString *);
 @property(nonatomic, copy) void (^onLoading)(BOOL);
+@property(nonatomic, copy) void (^onTerminate)(void);
 @property(nonatomic, copy) void (^onMessage)(NSString *, NSDictionary *, WatchBridgeReply);
 @end
 
@@ -197,6 +212,10 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 }
 
 - (void)webViewWebContentProcessDidTerminate:(id)webView {
+    if (self.onTerminate) {
+        self.onTerminate();
+        return;
+    }
     if (self.onLoading) self.onLoading(NO);
     self.onStatus(@"網頁內容已停止執行。");
 }
@@ -218,9 +237,34 @@ static BOOL SameOrigin(NSURL *left, NSURL *right) {
 }
 @end
 
+static char kWebViewAssocKey;
+
+static id UnwrapWebView(NSObject *container) {
+    if (!container) return nil;
+    id embedded = objc_getAssociatedObject(container, &kWebViewAssocKey);
+    return embedded ?: container;
+}
+
+static NSString * const WakeProbeScript =
+    @"(() => {"
+     "  if (!document.documentElement || !document.body) return 'empty';"
+     "  if (document.body.childElementCount === 0 && !(document.body.textContent || '').trim()) return 'empty';"
+     "  const s = document.documentElement.style;"
+     "  s.willChange = 'transform';"
+     "  s.transform = 'translateZ(0)';"
+     "  void document.documentElement.offsetHeight;"
+     "  requestAnimationFrame(() => {"
+     "    s.transform = '';"
+     "    s.willChange = '';"
+     "  });"
+     "  window.dispatchEvent(new CustomEvent('watchwake'));"
+     "  return 'ok';"
+     "})();";
+
 NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
                            void (^onStatus)(NSString *),
                            void (^onLoading)(BOOL),
+                           void (^onTerminate)(void),
                            void (^onMessage)(NSString *, NSDictionary *, WatchBridgeReply)) {
     static void *webKit;
     if (!webKit) {
@@ -249,6 +293,7 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     delegate.startURL = startURL;
     delegate.onStatus = onStatus;
     delegate.onLoading = onLoading;
+    delegate.onTerminate = onTerminate;
     delegate.onMessage = onMessage;
     id script = [[scriptClass alloc] initWithSource:bridgeScript injectionTime:0 forMainFrameOnly:YES];
     [controller addUserScript:script];
@@ -274,17 +319,111 @@ NSObject *MakeWebContainer(NSURL *startURL, NSString *bridgeScript,
     [webView setNavigationDelegate:delegate];
     if (onLoading) onLoading(YES);
     [webView loadRequest:[NSURLRequest requestWithURL:startURL]];
+
+    NSObject *host = [[viewClass alloc] initWithFrame:CGRectZero];
+    if (host) {
+        Class colorClass = NSClassFromString(@"UIColor");
+        id black = [colorClass respondsToSelector:@selector(blackColor)] ? [colorClass blackColor] : nil;
+        if (black && [host respondsToSelector:@selector(setBackgroundColor:)]) {
+            [host setBackgroundColor:black];
+        }
+        if ([webView respondsToSelector:@selector(setAutoresizingMask:)]) {
+            [webView setAutoresizingMask:18]; // UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight
+        }
+        [host addSubview:webView];
+        objc_setAssociatedObject(host, &kWebViewAssocKey, webView, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return host;
+    }
     return webView;
 }
 
-void RevealWebContainer(NSObject *webView) {
+void RevealWebContainer(NSObject *container) {
+    id webView = UnwrapWebView(container);
     if (!webView) return;
     ApplyDarkBackground(webView);
+    if ([webView respondsToSelector:@selector(setHidden:)]) {
+        [webView setHidden:NO];
+    }
     if ([webView respondsToSelector:@selector(setAlpha:)]) {
         [webView setAlpha:1.0];
     }
 }
 
-void SendWebEvent(NSObject *webView, NSString *script) {
+void WakeWebContainer(NSObject *container, void (^completion)(BOOL needsReload)) {
+    id webView = UnwrapWebView(container);
+    if (!webView) {
+        if (completion) completion(YES);
+        return;
+    }
+    NSURL *currentURL = [webView respondsToSelector:@selector(URL)] ? [webView URL] : nil;
+    if (!currentURL) {
+        if (completion) completion(YES);
+        return;
+    }
+
+    RevealWebContainer(container);
+
+    void (^probe)(void) = ^{
+        __block BOOL finished = NO;
+        void (^finish)(BOOL) = ^(BOOL needsReload) {
+            if (finished) return;
+            finished = YES;
+            if (completion) completion(needsReload);
+        };
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            finish(YES);
+        });
+
+        [webView evaluateJavaScript:WakeProbeScript completionHandler:^(id result, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error != nil) {
+                    finish(YES);
+                    return;
+                }
+                BOOL ok = [result isKindOfClass:NSString.class] && [result isEqualToString:@"ok"];
+                finish(!ok);
+            });
+        }];
+    };
+
+    if (container && container != webView) {
+        if ([webView respondsToSelector:@selector(superview)] && [webView superview] == container) {
+            [webView removeFromSuperview];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if ([webView respondsToSelector:@selector(superview)] && [webView superview] != container) {
+                if ([container respondsToSelector:@selector(bounds)] && [webView respondsToSelector:@selector(setFrame:)]) {
+                    [webView setFrame:[container bounds]];
+                }
+                if ([webView respondsToSelector:@selector(setAutoresizingMask:)]) {
+                    [webView setAutoresizingMask:18];
+                }
+                [container addSubview:webView];
+            }
+            if ([container respondsToSelector:@selector(setNeedsLayout)]) [container setNeedsLayout];
+            if ([container respondsToSelector:@selector(layoutIfNeeded)]) [container layoutIfNeeded];
+            if ([webView respondsToSelector:@selector(setNeedsLayout)]) [webView setNeedsLayout];
+            if ([webView respondsToSelector:@selector(layoutIfNeeded)]) [webView layoutIfNeeded];
+            if ([webView respondsToSelector:@selector(setNeedsDisplay)]) [webView setNeedsDisplay];
+            id scrollView = [webView respondsToSelector:@selector(scrollView)] ? [webView scrollView] : nil;
+            if (scrollView) {
+                if ([scrollView respondsToSelector:@selector(setNeedsLayout)]) [scrollView setNeedsLayout];
+                if ([scrollView respondsToSelector:@selector(setNeedsDisplay)]) [scrollView setNeedsDisplay];
+            }
+            RevealWebContainer(container);
+            probe();
+        });
+    } else {
+        if ([webView respondsToSelector:@selector(setNeedsLayout)]) [webView setNeedsLayout];
+        if ([webView respondsToSelector:@selector(layoutIfNeeded)]) [webView layoutIfNeeded];
+        if ([webView respondsToSelector:@selector(setNeedsDisplay)]) [webView setNeedsDisplay];
+        probe();
+    }
+}
+
+void SendWebEvent(NSObject *container, NSString *script) {
+    id webView = UnwrapWebView(container);
+    if (!webView) return;
     [webView evaluateJavaScript:script completionHandler:nil];
 }
