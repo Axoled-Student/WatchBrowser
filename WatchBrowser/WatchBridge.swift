@@ -14,6 +14,12 @@ final class WatchBridge: ObservableObject {
     private let sensors = WatchSensors()
     private var generation = UUID()
     private var pendingDeepLink: [String: String]?
+    private var currentURL: URL?
+    private var isActive = true
+    private var terminatedWhileInactive = false
+    private var crashRecoveryCount = 0
+    private var lastCrashTime = Date.distantPast
+    private var lastWakeAttempt = Date.distantPast
 
     struct KeyboardRequest: Identifiable {
         let id = UUID()
@@ -48,9 +54,15 @@ final class WatchBridge: ObservableObject {
         })();
         """
 
-    func load(_ url: URL) {
+    func load(_ url: URL, resetCrashCount: Bool = true) {
         let current = UUID()
         generation = current
+        currentURL = url
+        terminatedWhileInactive = false
+        if resetCrashCount {
+            crashRecoveryCount = 0
+            lastCrashTime = .distantPast
+        }
         finishKeyboard(nil)
         map = nil
         error = nil
@@ -73,14 +85,80 @@ final class WatchBridge: ObservableObject {
                 guard let self, self.generation == current else { return }
                 self.isLoading = loading
             }
+        } _: { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.generation == current else { return }
+                self.handleTermination()
+            }
         } _: { [weak self] method, arguments, reply in
             guard let self, self.generation == current else { return reply(nil, "網頁已切換。") }
             self.receive(method, arguments: arguments, reply: reply)
         }
     }
 
-    func activate() { sensors.start() }
-    func deactivate() { sensors.stop() }
+    func activate() {
+        isActive = true
+        sensors.start()
+    }
+
+    func markInactive() {
+        isActive = false
+    }
+
+    func deactivate() {
+        isActive = false
+        sensors.stop()
+    }
+
+    func handleWake(fallbackURL: URL) {
+        isActive = true
+        let now = Date()
+        guard now.timeIntervalSince(lastWakeAttempt) > 0.4 else { return }
+        lastWakeAttempt = now
+
+        let target = currentURL ?? fallbackURL
+        if terminatedWhileInactive || webView == nil || error != nil {
+            terminatedWhileInactive = false
+            log.notice("Reloading web view on wake")
+            load(target)
+            return
+        }
+        guard !isLoading, let container = webView else { return }
+        let current = generation
+        WakeWebContainer(container) { [weak self] needsReload in
+            DispatchQueue.main.async {
+                guard let self, self.generation == current else { return }
+                if needsReload {
+                    log.notice("Wake probe detected unresponsive or blank web view; reloading")
+                    self.load(target)
+                } else {
+                    log.notice("Wake recovery completed")
+                }
+            }
+        }
+    }
+
+    private func handleTermination() {
+        if !isActive {
+            terminatedWhileInactive = true
+            log.notice("WebKit content process terminated while inactive; deferring reload until wake")
+            return
+        }
+        let now = Date()
+        if now.timeIntervalSince(lastCrashTime) > 15 {
+            crashRecoveryCount = 0
+        }
+        lastCrashTime = now
+        if crashRecoveryCount < 2, let target = currentURL {
+            crashRecoveryCount += 1
+            log.notice("WebKit content process terminated; auto-reloading (attempt \(self.crashRecoveryCount))")
+            load(target, resetCrashCount: false)
+            return
+        }
+        isLoading = false
+        error = "網頁內容已停止執行。"
+        log.error("WebKit: 網頁內容已停止執行。")
+    }
 
     private func receive(_ method: String, arguments: [AnyHashable: Any], reply: @escaping WatchBridgeReply) {
         switch method {
