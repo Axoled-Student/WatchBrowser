@@ -18,6 +18,7 @@ final class WatchBridge: ObservableObject {
     private var isActive = true
     private var terminatedWhileInactive = false
     private var crashRecoveryCount = 0
+    private var lastCrashTime = Date.distantPast
     private var lastWakeAttempt = Date.distantPast
 
     struct KeyboardRequest: Identifiable {
@@ -58,7 +59,10 @@ final class WatchBridge: ObservableObject {
         generation = current
         currentURL = url
         terminatedWhileInactive = false
-        if resetCrashCount { crashRecoveryCount = 0 }
+        if resetCrashCount {
+            crashRecoveryCount = 0
+            lastCrashTime = .distantPast
+        }
         finishKeyboard(nil)
         map = nil
         error = nil
@@ -72,7 +76,6 @@ final class WatchBridge: ObservableObject {
                     log.error("WebKit: \(message, privacy: .private)")
                 } else {
                     self.isLoading = false
-                    self.crashRecoveryCount = 0
                     self.flushPendingDeepLink()
                     log.notice("HTTPS page loaded")
                 }
@@ -141,6 +144,11 @@ final class WatchBridge: ObservableObject {
             log.notice("WebKit content process terminated while inactive; deferring reload until wake")
             return
         }
+        let now = Date()
+        if now.timeIntervalSince(lastCrashTime) > 15 {
+            crashRecoveryCount = 0
+        }
+        lastCrashTime = now
         if crashRecoveryCount < 2, let target = currentURL {
             crashRecoveryCount += 1
             log.notice("WebKit content process terminated; auto-reloading (attempt \(self.crashRecoveryCount))")
@@ -183,7 +191,6 @@ final class WatchBridge: ObservableObject {
             reply(true, nil)
         case "firstPaint":
             isLoading = false
-            crashRecoveryCount = 0
             if let webView { RevealWebContainer(webView) }
             flushPendingDeepLink()
             reply(true, nil)
